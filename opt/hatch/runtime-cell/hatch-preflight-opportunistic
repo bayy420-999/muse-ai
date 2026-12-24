@@ -1,0 +1,1159 @@
+#!/bin/sh
+# hatch-preflight-opportunistic: opportunistic, post-boot guest package reconcile
+# for the runtime cell.
+#
+# This was lifted out of ensure-rootfs.sh's pre-start path. Reconciling packages
+# at pre-start blocked the cell (and the daemon inside it) from starting whenever
+# the manifest fingerprint changed (a slow `apt` run). Instead, this runs as its
+# own unit that starts once the cell is READY, in parallel with the daemon, so it
+# never gates startup.
+#
+# It runs `hatch-manifest maybe-apply` INSIDE the live cell through the trusted
+# host-only `hatch-cell-exec`, so apt routes through the cell's steady-state Sentinel
+# egress — no temporary bootstrap nspawn, no "rootfs busy" (the cell owns its own
+# rootfs), and no need for the pre-boot direct-host-networking workaround.
+#
+# On the happy path (manifest unchanged) `maybe-apply` consumes only ~50-130ms;
+# when the manifest changed it installs the apt delta. Either way it no longer
+# gates startup — the daemon now starts even when packages still need to be
+# installed (they reconcile in parallel afterward). The unit always exits 0:
+# it is opportunistic by contract — nothing Requires= it and it re-runs on the
+# next cell restart (PartOf=) — and a failed oneshot would flip
+# `systemctl is-system-running` to degraded for the rest of the boot, which
+# the control plane's replace health gate (requires exactly "running") would
+# then fail forever. Failures stay loud in the journal instead.
+set -eu
+
+machine=htch-runtime
+ready_file=/run/hatch/runtime-cell/runtime-cell.ready
+
+# Wait for the cell to be ready (leader pid + ready file), mirroring
+# control-daemon.sh. After= on the unit already orders us after the cell's start
+# job, but poll defensively in case the leader is still settling.
+leader=
+for _ in $(seq 1 200); do
+    leader="$(/usr/bin/machinectl show "$machine" -p Leader --value 2>/dev/null || true)"
+    if [ -f "$ready_file" ] && [ -n "$leader" ]; then
+        break
+    fi
+    sleep 0.1
+done
+
+if [ ! -f "$ready_file" ] || [ -z "$leader" ]; then
+    # Loud but exit 0: this unit's contract is ALWAYS-exit-0 (see header) —
+    # a failed oneshot flips is-system-running to degraded for the rest of
+    # the boot, and the control plane's replace health gate (requires
+    # exactly "running") would permanently fail the candidate. A
+    # crash-looping cell is already loudly visible on its own unit.
+    echo "preflight-opportunistic: runtime cell did not become ready (skipping this pass; PartOf= re-runs on the next cell restart)" >&2
+    exit 0
+fi
+
+# BEGIN maintenance-placement
+maintenance_joined=0
+# Join the runtime cell's cgroup BEFORE entering its namespaces: Sentinel's
+# egress attribution is an eBPF connect() hook attached at the cell cgroup
+# root (hatch_networking::runtime_cell::RUNTIME_CELL_CGROUP_PATH), so a
+# process inside the cell's netns but OUTSIDE its cgroup is unattributable
+# and the egress proxy 407-challenges it — exactly how the manifest apt run
+# and the os-intent replay have been failing. Joining makes this reconcile
+# an ordinary, attributed cell egress peer under normal Sentinel policy: no
+# credentials to smuggle, no unattributed allowlists. Same move the daemon's
+# namespace supervisor makes for the same reason; Delegate=yes on the unit
+# tells systemd to expect this process leaving the unit cgroup. Entry defers
+# the pass if maintenance placement fails.
+cell_cgroup="$(awk -F: '$1=="0" {print $3}' "/proc/$leader/cgroup" 2>/dev/null || true)"
+if [ -n "$cell_cgroup" ] && [ -w "/sys/fs/cgroup$cell_cgroup/cgroup.procs" ]; then
+    # Descend into a dedicated system-maintenance leaf under the cell cgroup
+    # (created host-side each run; existing dir is fine). Sentinel classifies
+    # egress from this leaf as policy_subject runtime.system_maintenance:
+    # attributed and policied like any cell peer, but background — an
+    # unmatched destination is DENIED outright instead of raising a user
+    # HITL card (system maintenance must never prompt a human). The leaf
+    # grants nothing an ordinary cell process lacks: in-cell root entering
+    # it only trades prompts for denies. If the maintenance leaf cannot be
+    # joined, defer the pass instead of falling back to the leader cgroup.
+    # The leader (container PID 1) sits in .../payload/init.scope — the guest
+    # systemd's own scope inside the delegated subtree. Sentinel's classifier
+    # anchors at .../payload/system-maintenance, so derive the payload ROOT
+    # from the leader's cgroup before appending the leaf; a leaf under
+    # init.scope would never classify. Defer when no payload segment is present.
+    case "$cell_cgroup" in
+        */payload/*) payload_cgroup="${cell_cgroup%%/payload/*}/payload" ;;
+        */payload) payload_cgroup="$cell_cgroup" ;;
+        *) payload_cgroup="" ;;
+    esac
+    maint_cgroup="$payload_cgroup/system-maintenance"
+    if [ -n "$payload_cgroup" ]; then
+        mkdir -p "/sys/fs/cgroup$maint_cgroup" 2>/dev/null || true
+        # NO cgroup memory bound here, deliberately — it is IMPOSSIBLE on
+        # this topology (validated live on an overlay-root VM): the
+        # controller chain carries memory down TO
+        # com.hatch.runtime-cell.service, but that cgroup holds one direct
+        # member process (systemd-nspawn itself), and the kernel
+        # no-internal-process rule forbids enabling any controller in
+        # subtree_control while direct members exist — so no descendant of
+        # the service (payload, this maintenance leaf) can ever receive the
+        # memory controller. Should the nspawn layout ever move its process
+        # into a supervisor child cgroup, a leaf memory.max becomes possible
+        # again; until then the memory containment for the apt work is the
+        # per-process RLIMIT_AS set inside each in-cell payload below.
+        :
+    fi
+    if [ -n "$payload_cgroup" ] && [ -w "/sys/fs/cgroup$maint_cgroup/cgroup.procs" ] \
+        && echo $$ > "/sys/fs/cgroup$maint_cgroup/cgroup.procs" 2>/dev/null; then
+        maintenance_joined=1
+        echo "preflight-opportunistic: joined maintenance cgroup $maint_cgroup for egress attribution"
+    fi
+fi
+
+if [ "$maintenance_joined" != 1 ]; then
+    placement_failure_reason="maintenance cgroup unavailable"
+    [ -n "$cell_cgroup" ] || placement_failure_reason="leader cgroup unresolved"
+    echo "preflight-opportunistic: maintenance placement failed; deferring this pass ($placement_failure_reason)" >&2
+    exit 0
+fi
+# END maintenance-placement
+
+# --- Yield to serving startup (bounded) ---
+# The resume boot deliberately parallelizes post-attach work: PG start,
+# daemon unpark page-in, and THIS script can all overlap right
+# after RV attachment. The apt stages here are the one member of that
+# overlap with a multi-hundred-MB transient footprint and no latency
+# contract, and on 8G guests the combined spike OOM-killed cell processes
+# fleet-wide (S698078). Wait, bounded, for the daemon execution-ready
+# marker so maintenance memory lands after the serving stack settles.
+# Strictly opportunistic: a daemon that never becomes ready must not block
+# the reconcile forever — proceed at the deadline and let the maintenance
+# leaf memory bound contain the overlap.
+ready_marker=/hatch/data/resume/execution-ready.marker
+waited=0
+while [ ! -e "$ready_marker" ] && [ "$waited" -lt 120 ]; do
+    sleep 2
+    waited=$((waited + 2))
+done
+if [ -e "$ready_marker" ]; then
+    [ "$waited" -eq 0 ] || echo "preflight-opportunistic: waited $waited seconds for daemon execution-ready before apt stages"
+else
+    echo "preflight-opportunistic: daemon not execution-ready after $waited seconds; proceeding (bounded yield; maintenance memory stays capped)"
+fi
+
+# --- Failure backoff (host-side state, guest-unwritable) ---
+# A failed pass withholds its receipt/manifest state so the next cell
+# restart retries — right for transients, but a persistently failing VM
+# (degenerate apt, dpkg damage the recovery arm cannot fix) then re-runs
+# full apt work on EVERY deploy/reboot cadence forever, hammering the
+# package mirrors (S698005). After BACKOFF_LIMIT consecutive failed passes
+# with IDENTICAL inputs, skip the apt-bearing stages until the ledger or
+# the manifest actually changes. State lives in a root-only dir that is
+# deliberately NOT the bridged os-intent dir: the guest can neither forge
+# a backoff nor clear one.
+backoff_dir=/var/lib/hatch/os-intent-backoff
+backoff_file="$backoff_dir/strikes"
+backoff_failed_file="$backoff_dir/failed"
+BACKOFF_LIMIT=5
+# BEGIN test-extracted: ledger-snapshot (scripts/tests/test_os_intent_replay.py
+# re-executes this block verbatim ahead of the replay function; keep it
+# self-contained: only ledger_source/snapshot/helper vars + the one-open copy).
+# --- One-open ledger snapshot (RT-11) ---
+# The ledger lives in the guest-bridged os-intent dir, so this HOST-root
+# reader must treat it as hostile. The old shape opened it once per consumer
+# (backoff hash here, receipt hash + line parse in the replay): a symlink
+# re-planted between opens turned later reads into arbitrary host-file reads,
+# and a planted FIFO wedged sha256sum's open forever. Snapshot it EXACTLY
+# ONCE — python3 opens O_NOFOLLOW|O_NONBLOCK (symlink -> ELOOP; FIFO ->
+# non-blocking open, never a wedge), fstat-proves a regular file on the OPEN
+# fd (no check-then-reopen), and copies a complete ledger up to 64 MiB into
+# root-only /run state. Hashing and parsing consume exactly the same bytes.
+# Larger inputs are refused, never replayed or receipted from a prefix.
+# HATCH_PREFLIGHT_SNAPSHOT_DIR is a test-harness override only; production
+# always takes the /run default. Ownership comes from the invoker, which is
+# root on every production path (the unit runs ExecStart=+).
+ledger_source=/var/lib/hatch/os-intent/ledger.jsonl
+os_intent_helper="/opt/hatch/runtime-cell/os-intent-ledger.py"
+ledger_snapshot_dir="${HATCH_PREFLIGHT_SNAPSHOT_DIR:-/run/hatch/preflight}"
+ledger_snapshot="$ledger_snapshot_dir/ledger-snapshot.jsonl"
+if ! install -d -m 0700 "$ledger_snapshot_dir"; then
+    echo "preflight-opportunistic: host staging directory unavailable; deferring this pass" >&2
+    exit 0
+fi
+# A host writer can outlive its shell. Keep its inherited lock until the
+# write finishes; a subsequent pass must not remove or reuse its staging.
+host_lock_file="$ledger_snapshot_dir/preflight.lock"
+if command exec 9>"$host_lock_file"; then
+    if flock -w 5 -E 200 9; then
+        :
+    else
+        host_lock_rc=$?
+        if [ "$host_lock_rc" -eq 200 ]; then
+            echo "preflight-opportunistic: host staging lock wait timed out; deferring this pass" >&2
+        else
+            echo "preflight-opportunistic: host staging lock failed (exit $host_lock_rc); deferring this pass" >&2
+        fi
+        exit 0
+    fi
+else
+    echo "preflight-opportunistic: host staging lock open failed; deferring this pass" >&2
+    exit 0
+fi
+cleanup_os_intent_snapshot() {
+    rm -f "$ledger_snapshot" "$ledger_snapshot.sha256" "$ledger_snapshot.skipped-bytes" \
+        "$ledger_snapshot.compacted" "$ledger_snapshot.requested" \
+        "$ledger_snapshot_dir/backoff-failed.sorted" 2>/dev/null
+}
+trap 'cleanup_os_intent_snapshot || true' EXIT
+if [ ! -r "/opt/hatch/runtime-cell/runtime-cell-entry.sh" ]; then
+    echo "preflight-opportunistic: cell entry helper unavailable; deferring this pass" >&2
+    exit 0
+fi
+. "/opt/hatch/runtime-cell/runtime-cell-entry.sh"
+# Never pass the host flock description into the cell: even a read-only
+# duplicate could unlock it. Host snapshot/fold writers intentionally keep it.
+enter_runtime_cell() {
+    ( rce_exec_hardened_cell "$leader" -- "$@" ) 9<&-
+}
+# A function so callers can RE-snapshot after in-pass ledger writers (the
+# cutover conversion appends its converted entry mid-script; replay must
+# fold that entry in the same pass, not next boot).
+snapshot_os_intent_ledger() {
+    snapshot_hash=""
+    fold_out=""
+    net_install=""
+    net_remove=""
+    folded_ledger_hash=""
+    if ! cleanup_os_intent_snapshot; then
+        echo "preflight-opportunistic: os-intent staging cleanup failed; snapshot unavailable" >&2
+        return 0
+    fi
+    # This gate only avoids noise for absent ledgers. The held-fd checks
+    # below enforce safety, including dangling symlinks and racing writers.
+    if [ ! -e "$ledger_source" ] && [ ! -L "$ledger_source" ]; then
+        return 0
+    fi
+    snap_rc=0
+    python3 "$os_intent_helper" snapshot "$ledger_source" "$ledger_snapshot" || snap_rc=$?
+    if [ "$snap_rc" -eq 0 ]; then
+        snapshot_hash="$(cat "$ledger_snapshot.sha256" 2>/dev/null)" || snapshot_hash=""
+        case "$snapshot_hash" in
+            *[!a-f0-9]*) snapshot_hash="" ;;
+        esac
+        if [ "${#snapshot_hash}" -eq 64 ]; then
+            return 0
+        fi
+        snapshot_hash=""
+    fi
+    case "$snap_rc" in
+        0)
+            echo "preflight-opportunistic: os-intent ledger snapshot digest unreadable (host error); snapshot unavailable" >&2
+            ;;
+        3|4)
+            echo "preflight-opportunistic: os-intent ledger is a symlink/FIFO/non-regular file (guest tamper); refusing replay" >&2
+            ;;
+        5) ;; # The reader reported the observed size and configured limit.
+        6) ;; # The ledger vanished after the gate above: absent, like no ledger.
+        *)
+            echo "preflight-opportunistic: os-intent ledger snapshot failed (host error, exit $snap_rc); snapshot unavailable" >&2
+            ;;
+    esac
+    cleanup_os_intent_snapshot || true
+}
+snapshot_os_intent_ledger
+# END test-extracted: ledger-snapshot
+# Only a successfully completed snapshot supplies a change-detection hash.
+ledger_hash_now="$snapshot_hash"
+manifest_hash_now="$(cat /opt/hatch-image/bin/runtime-cell.kdl /opt/hatch/bin/runtime-cell.kdl 2>/dev/null | sha256sum | cut -d" " -f1)"
+# BEGIN test-extracted: fold-and-backoff (scripts/tests/test_os_intent_replay.py
+# re-executes this block ahead of the replay function; keep it to function
+# definitions plus the net-set defaults)
+#
+# Ordered last-wins fold of a ledger snapshot ($1), in python3 (already
+# required by the snapshot above): a per-line sh fold forked several
+# processes per ledger line and took over an hour on six-figure-line
+# ledgers. Package tokens are strictly validated ([a-z0-9.+:~-], leading
+# alphanumeric) because the ledger is agent-writable and the names are passed
+# to apt-get inside the cell: anything else is logged and dropped. Sets
+# fold_out to "install ..." and "remove ..." lines, and writes the equivalent
+# single-entry ledger to "$1.compacted" for compact_os_intent_ledger. Its ts
+# is the newest folded ts, so refolding a compacted ledger is byte-identical.
+# The backoff decision folds too, so this is the one source of net sets.
+fold_out=""
+net_install=""
+net_remove=""
+folded_ledger_hash=""
+fold_os_intent_ledger() {
+    fold_out=""
+    net_install=""
+    net_remove=""
+    folded_ledger_hash=""
+    rm -f "$1.compacted" || return 1
+    if fold_out="$(python3 "$os_intent_helper" fold "$1")"; then
+        net_install="$(printf '%s\n' "$fold_out" | sed -n 's/^install //p')"
+        net_remove="$(printf '%s\n' "$fold_out" | sed -n 's/^remove //p')"
+    else
+        fold_rc=$?
+        fold_out=""
+        rm -f "$1.compacted"
+        return "$fold_rc"
+    fi
+}
+
+
+# Rootfs residue: which folded intents the CURRENT cell rootfs does not
+# satisfy — net_install packages not installed, net_remove packages still
+# installed. Query the cell database once without a package argv; keep the
+# requested names in protected host staging. Neither side passes large lists
+# in arguments or environment variables. The cell's answer is untrusted, so
+# the set math runs here and keeps only requested, validated tokens.
+# Prints "install <pkg>"/"remove <pkg>" lines;
+# returns nonzero when the probe itself cannot run (callers fail OPEN).
+# ${binary:Package} carries an :arch suffix for multiarch-same packages, so
+# both spellings count as installed; any other mismatch reads as missing:
+# the safe direction (replay rather than skip). No bare-identifier dpkg
+# format fields: the spawnd renderer would read them as template variables.
+in_cell_residue_probe='
+# os-intent-residue-probe
+command -v dpkg-query >/dev/null 2>&1 || exit 3
+# With no named operands, every nonzero status means the probe failed.
+exec dpkg-query -W -f "\${binary:Package} \${db:Status-Status}\n" 2>/dev/null
+'
+os_intent_rootfs_residue() {
+    [ -n "$net_install" ] || [ -n "$net_remove" ] || return 0
+    {
+        for pkg in $net_remove; do printf 'remove %s\n' "$pkg" || return 1; done
+        for pkg in $net_install; do printf 'install %s\n' "$pkg" || return 1; done
+    } > "$ledger_snapshot.requested" || return 1
+    _residue_raw="$(enter_runtime_cell /bin/sh -c "$in_cell_residue_probe")" || return 1
+    printf '%s\n' "$_residue_raw" | python3 "$os_intent_helper" residue "$ledger_snapshot.requested"
+}
+
+# Backoff decision. Strikes ("<count> <ledger-sha> <manifest-sha>") and the
+# failed-package record ("$backoff_dir/failed": a "v1 <ledger-sha>
+# <manifest-sha>" header, then the "install|remove <pkg>" residue the last
+# failed pass left) live on the RV and survive ReplaceVM / rootfs rebuilds;
+# the cell rootfs does not. Matching input hashes alone therefore cannot tell
+# "same rootfs that already failed" from "fresh rootfs that needs everything":
+# with a stable (compacted) ledger the old check skipped the replay on a
+# fresh rootfs and installed none of the user's packages. So an engaged
+# backoff is honored only while the current rootfs's residue is a subset of
+# the recorded failed residue — only packages we already gave up on are
+# missing. Anything else (fresh rootfs, record missing or from an older
+# build, fold or probe failure) replays: fail open. A diverged rootfs also
+# restarts the strike count: it is a new state, and carrying the old count
+# would let one transient failure (an apt-get update outage on the first
+# boot after ReplaceVM) record "everything" as failed and lock the user's
+# packages out on the very next boot.
+os_intent_backoff_decide() {
+    decision_hash="$ledger_hash_now"
+    strike_count=0
+    strike_ledger=""
+    strike_manifest=""
+    backoff_engaged=0
+    [ -n "$ledger_hash_now" ] || return 0
+    [ -f "$backoff_file" ] || return 0
+    read -r strike_count strike_ledger strike_manifest < "$backoff_file" 2>/dev/null || true
+    case "$strike_count" in
+        *[!0-9]*|"") strike_count=0 ;;
+    esac
+    if [ "$strike_ledger" != "$ledger_hash_now" ] || [ "$strike_manifest" != "$manifest_hash_now" ]; then
+        rm -f "$backoff_file" "$backoff_failed_file" 2>/dev/null || true
+        strike_count=0
+        echo "preflight-opportunistic: backoff cleared (ledger or manifest changed since the failing passes)"
+        return 0
+    fi
+    [ "$strike_count" -gt 0 ] || return 0
+    # Checked at EVERY strike, not only at the limit: strikes count
+    # consecutive failures on one rootfs state, so a count inherited across a
+    # rootfs change must restart before it can reach the limit (otherwise a
+    # ReplaceVM at 4 strikes plus one transient failure records "the fresh
+    # rootfs's leftovers" as strike 5 and locks them out).
+    _decide_why=""
+    if [ "$(head -n 1 "$backoff_failed_file" 2>/dev/null)" != "v1 $ledger_hash_now $manifest_hash_now" ]; then
+        _decide_why="no failed-package record for these inputs"
+    elif [ ! -s "$ledger_snapshot" ]; then
+        _decide_why=""
+    elif ! fold_os_intent_ledger "$ledger_snapshot" 2>/dev/null; then
+        _decide_why="ledger fold failed"
+    else
+        if ! _decide_residue="$(os_intent_rootfs_residue)"; then
+            _decide_why="rootfs probe failed"
+        elif [ -n "$_decide_residue" ]; then
+            # Residue entries the failed record does not list. Both sides are
+            # sorted into root-only /run state; any failure to compare counts
+            # as divergence (fail open).
+            _decide_failed="$ledger_snapshot_dir/backoff-failed.sorted"
+            if ! tail -n +2 "$backoff_failed_file" | LC_ALL=C sort -u > "$_decide_failed" 2>/dev/null \
+                || ! _decide_new="$(printf '%s\n' "$_decide_residue" | LC_ALL=C sort -u | LC_ALL=C comm -23 - "$_decide_failed")" \
+                || [ -n "$_decide_new" ]; then
+                _decide_why="the cell rootfs no longer matches the failed state (fresh rootfs after ReplaceVM or rebuild?)"
+            fi
+            rm -f "$_decide_failed" 2>/dev/null || true
+        fi
+    fi
+    if [ -n "$_decide_why" ]; then
+        rm -f "$backoff_file" "$backoff_failed_file" 2>/dev/null || true
+        if [ "$strike_count" -ge "$BACKOFF_LIMIT" ]; then
+            echo "preflight-opportunistic: backoff NOT honored after $strike_count failed passes: $_decide_why; replaying and restarting the strike count" >&2
+        else
+            echo "preflight-opportunistic: backoff strike count restarted ($strike_count -> 0): $_decide_why"
+        fi
+        strike_count=0
+        return 0
+    fi
+    [ "$strike_count" -ge "$BACKOFF_LIMIT" ] || return 0
+    backoff_engaged=1
+    echo "preflight-opportunistic: BACKOFF ENGAGED after $strike_count consecutive failed passes with unchanged inputs and only already-failed packages missing; skipping apt stages until the ledger or manifest changes" >&2
+}
+
+# Strike accounting ($1 reconcile rc, $2 replay rc): a fully clean pass
+# clears the counter and the failed record; any failed stage records one
+# strike against the exact inputs that failed, plus the rootfs residue the
+# pass left behind (what the next decision compares against). The record is
+# root-only host state written atomically; a probe failure or an implausibly
+# large residue leaves no record, which makes the next engaged decision fail
+# open.
+os_intent_backoff_record() {
+    if [ "$1" -eq 0 ] && [ "$2" -eq 0 ]; then
+        rm -f "$backoff_file" "$backoff_failed_file" 2>/dev/null || true
+        return 0
+    fi
+    install -d -m 0700 -o root -g root "$backoff_dir" 2>/dev/null || install -d -m 0700 "$backoff_dir" 2>/dev/null || true
+    strike_count=$((strike_count + 1))
+    rm -f "$backoff_failed_file" 2>/dev/null || true
+    if _record_residue="$(os_intent_rootfs_residue)" \
+        && [ "$(printf '%s\n' "$_record_residue" | grep -c .)" -le 4096 ]; then
+        if ! {
+            printf 'v1 %s %s\n' "$ledger_hash_now" "$manifest_hash_now"
+            [ -z "$_record_residue" ] || printf '%s\n' "$_record_residue"
+        } > "$backoff_failed_file.tmp" 2>/dev/null \
+            || ! mv -f "$backoff_failed_file.tmp" "$backoff_failed_file" 2>/dev/null; then
+            rm -f "$backoff_failed_file.tmp" "$backoff_failed_file" 2>/dev/null || true
+            echo "preflight-opportunistic: failed-package record write failed (best-effort; backoff stays fail-open)" >&2
+        fi
+    else
+        echo "preflight-opportunistic: rootfs residue unavailable; no failed-package record (backoff stays fail-open)" >&2
+    fi
+    printf "%s %s %s\n" "$strike_count" "$ledger_hash_now" "$manifest_hash_now" > "$backoff_file" 2>/dev/null \
+        || echo "preflight-opportunistic: strike record write failed (best-effort)" >&2
+    echo "preflight-opportunistic: pass had failures (reconcile rc=$1, replay rc=$2); strike $strike_count of $BACKOFF_LIMIT recorded"
+}
+
+# The replay re-snapshots after the cutover conversion, which can append new
+# intent after the decision above. Strikes belong to the inputs that failed,
+# so new intent restarts them and re-keys the record to the new snapshot
+# (otherwise one transient failure restoring freshly converted packages could
+# inherit the old count and back off on them).
+os_intent_backoff_resnapshot_check() {
+    _resnap_hash="$snapshot_hash"
+    [ -n "$_resnap_hash" ] || return 0
+    [ "$_resnap_hash" != "$ledger_hash_now" ] || return 0
+    rm -f "$backoff_file" "$backoff_failed_file" 2>/dev/null || true
+    if [ "$strike_count" -gt 0 ]; then
+        echo "preflight-opportunistic: os-intent ledger changed during the pass; backoff strike count restarted ($strike_count -> 0)"
+    fi
+    strike_count=0
+    ledger_hash_now="$_resnap_hash"
+}
+# Called only after host readback proves the exact equivalent candidate and
+# maintenance used the decision inputs. Carry the count and residue together.
+os_intent_backoff_preserve_rewrite() {
+    if [ "$strike_count" -gt 0 ]; then
+        [ "$(cat "$backoff_file" 2>/dev/null)" = "$strike_count $maintenance_hash $manifest_hash_now" ] || return 1
+        [ "$(head -n 1 "$backoff_failed_file" 2>/dev/null)" = "v1 $maintenance_hash $manifest_hash_now" ] || return 1
+    fi
+    ledger_hash_now="$snapshot_hash"
+    [ "$strike_count" -gt 0 ] || return 0
+    if ! {
+        printf 'v1 %s %s\n' "$snapshot_hash" "$manifest_hash_now" && tail -n +2 "$backoff_failed_file"
+    } > "$backoff_failed_file.tmp" 2>/dev/null \
+        || ! printf '%s %s %s\n' "$strike_count" "$snapshot_hash" "$manifest_hash_now" > "$backoff_file.tmp" 2>/dev/null \
+        || ! mv -f "$backoff_failed_file.tmp" "$backoff_failed_file" 2>/dev/null \
+        || ! mv -f "$backoff_file.tmp" "$backoff_file" 2>/dev/null; then
+        rm -f "$backoff_failed_file.tmp" "$backoff_file.tmp" 2>/dev/null || true
+        echo "preflight-opportunistic: backoff transfer incomplete; next decision remains fail-open" >&2
+    fi
+    return 0
+}
+
+# END test-extracted: fold-and-backoff
+os_intent_backoff_decide
+
+# Reconcile guest packages via hatch-manifest, run INSIDE the live cell.
+#
+# hatch-manifest maybe-apply compares the manifest fingerprint against a state
+# file: identical -> exits ~1ms; changed -> applies the package delta via apt
+# (through the cell's Sentinel egress).
+#
+# hatch-manifest and runtime-cell.kdl are image-vendored under
+# /opt/hatch-image/bin (the cell binds it read-only; see htch-runtime.nspawn).
+# Older bundle-era layouts shipped them under /opt/hatch/bin, kept here as a
+# fallback. Resolve each from the new home first.
+#
+# Prefer the /opt/hatch-image/manifests dir layout when present (bind it into the
+# cell once that diff lands); otherwise fall back to the single-file
+# runtime-cell.kdl resolved from /opt/hatch-image/bin (or legacy /opt/hatch/bin).
+# The manifests branch is kept so the cutover to the dir layout is a no-op here.
+in_cell_reconcile='
+set -eu
+# Memory containment (see the maintenance-leaf note above: cgroup bounds
+# cannot reach this subtree). RLIMIT_AS, inherited by every child this
+# shell spawns — hatch-manifest, apt, dpkg, their methods. 3GiB of address
+# space never troubles a legitimate reconcile (normal apt peaks a few
+# hundred MB) but kills the degenerate multi-GB runs (observed 6.5G RSS,
+# SEV S698078) with a clean allocation failure — a nonzero exit and a
+# retry, never a guest-wide OOM hunt. Fail-open where unsupported.
+ulimit -v 3145728 2>/dev/null || true
+# Heal an interrupted dpkg BEFORE the reconcile, not only before the replay:
+# the reconcile runs first in every pass, so without this arm a pass that
+# died mid-dpkg would fail its NEXT manifest apply too (one wasted pass and
+# one wasted strike) before the replay-side heal repaired the db. Fast no-op
+# on a clean db; a failure here just lets the apply fail loudly as before.
+nice -n 10 ionice -c3 env DEBIAN_FRONTEND=noninteractive dpkg --configure -a >/dev/null 2>&1 || true
+manifest_bin=
+for cand in /opt/hatch-image/bin/hatch-manifest /opt/hatch/bin/hatch-manifest; do
+    if [ -x "$cand" ]; then
+        manifest_bin="$cand"
+        break
+    fi
+done
+if [ -z "$manifest_bin" ]; then
+    echo "preflight-opportunistic: hatch-manifest missing in cell" >&2
+    exit 1
+fi
+# Deliberately NO lock-file removal here: apt/dpkg fcntl locks die with
+# their process, so a stale lock cannot persist — while unlinking a LIVE
+# lock detaches it from its path and lets a second dpkg start against the
+# same database (status-db corruption). A lock-blocked run below just
+# fails this opportunistic pass and retries on the next cell restart.
+manifest_kdl=
+for cand in /opt/hatch-image/bin/runtime-cell.kdl /opt/hatch/bin/runtime-cell.kdl; do
+    if [ -f "$cand" ]; then
+        manifest_kdl="$cand"
+        break
+    fi
+done
+if [ -d /opt/hatch-image/manifests ]; then
+    echo "preflight-opportunistic: reconciling packages via hatch-manifest (manifests dir)"
+    exec "$manifest_bin" maybe-apply --scope runtime-cell
+elif [ -n "$manifest_kdl" ]; then
+    echo "preflight-opportunistic: reconciling packages via hatch-manifest (legacy kdl)"
+    exec "$manifest_bin" maybe-apply \
+        --scope runtime-cell \
+        --manifest "$manifest_kdl"
+else
+    echo "preflight-opportunistic: no runtime-cell manifest found (/opt/hatch-image/manifests dir or runtime-cell.kdl)" >&2
+    exit 1
+fi
+'
+
+# --- Recorder snapshot reset (MUST precede the reconcile) ---
+# The reconcile below can run apt/dpkg, and its DPkg::Post-Invoke recorder
+# fires against whatever dpkg-state.txt says. After a rootfs rebuild that
+# snapshot still describes the RETIRED rootfs (converter-seeded or carried
+# on the RV), so a reconcile-driven dpkg run would durably append every
+# not-yet-reinstalled bespoke package as "removed" — the fold then treats
+# them as net-removes and the replay never restores them: permanent silent
+# package loss on exactly the fleet-correlated digest-change boots. Reset
+# the snapshot to THIS rootfs's reality first (same format/sort as
+# hatch-apt-intent-record; atomic tmp+mv; strictly best-effort). Guarded on
+# an existing snapshot: with none, the recorder's own baseline seeding is
+# already correct.
+# BEGIN test-extracted: dpkg-reseed (scripts/tests/test_os_intent_replay.py
+# re-executes this block ahead of the replay function; keep it self-contained)
+#
+# Every reseed runs under the dpkg frontend lock
+# (/var/lib/dpkg/lock-frontend), the fcntl lock apt holds for a whole
+# transaction INCLUDING its DPkg::Post-Invoke hooks (verified on apt 2.8.3:
+# a hook's non-blocking F_SETLK on it fails EAGAIN, and a competing apt-get
+# reports the lock held). An unlocked reseed could snapshot a foreground
+# apt run's dpkg change before that run's own recorder hook diffed it; the
+# recorder then saw no change and the user's package was never recorded.
+# - Replay apt runs carry the reseed as an extra Post-Invoke hook
+#   (reseed_hook), so it runs inside apt's own lock, right after the
+#   silenced recorder, with no window before the lock is released.
+# - Every other reseed takes the lock itself: perl fcntl F_SETLKW, because
+#   flock(1) locks are invisible to apt's fcntl locks. Inside an apt hook
+#   (DPKG_FRONTEND_LOCKED set by apt) it must not re-lock: the lock is held
+#   by the parent apt and a second F_SETLKW would deadlock.
+in_cell_snapshot_reset='
+# Same RLIMIT_AS as the reconcile payload; this string is also prepended
+# to the replay payload, so one limit covers the reset AND every replay
+# apt/dpkg invocation in the concatenated run. Fail-open.
+ulimit -v 3145728 2>/dev/null || true
+# One line: it is also handed to apt as a DPkg::Post-Invoke value, which apt
+# runs via /bin/sh -c. $d{...} rather than a dollar-brace keeps the dpkg-query
+# format clear of the unit-template placeholder syntax. Outside the replay a
+# missing snapshot is left for the recorder to seed itself; the replay sets
+# HATCH_OS_INTENT_SEED_BASELINE (inherited by its apt hooks) because its
+# silenced recorder never seeds, and a foreground install would otherwise
+# only seed the baseline and leave that package unrecorded.
+reseed_cmd=$(cat <<\RESEED
+if [ -d /var/lib/hatch/os-intent ] && { [ -f /var/lib/hatch/os-intent/dpkg-state.txt ] || [ -n "${HATCH_OS_INTENT_SEED_BASELINE:-}" ]; }; then d=$(printf "\044"); if dpkg-query -W -f "$d{Package} $d{Version} $d{Status}\n" 2>/dev/null | LC_ALL=C sort > /var/lib/hatch/os-intent/.dpkg-state.replay-reset 2>/dev/null && [ -s /var/lib/hatch/os-intent/.dpkg-state.replay-reset ]; then mv -f /var/lib/hatch/os-intent/.dpkg-state.replay-reset /var/lib/hatch/os-intent/dpkg-state.txt; else rm -f /var/lib/hatch/os-intent/.dpkg-state.replay-reset; fi; fi
+RESEED
+)
+reseed_hook="DPkg::Post-Invoke::=$reseed_cmd"
+reseed_dpkg_state() {
+    if [ -n "${DPKG_FRONTEND_LOCKED:-}" ]; then
+        sh -c "$reseed_cmd"
+        return 0
+    fi
+    # Never reseed unlocked: that is exactly the lost-intent race. Skipping
+    # only leaves the baseline stale, so a later foreground recorder run
+    # re-records some replayed packages (harmless duplicates, no loss).
+    if ! command -v perl >/dev/null 2>&1; then
+        echo "preflight-opportunistic: perl unavailable; skipping dpkg baseline reseed" >&2
+        return 0
+    fi
+    perl - /var/lib/dpkg/lock-frontend "$reseed_cmd" <<\LOCKED
+use Fcntl;
+my ($lock, $cmd) = @ARGV;
+# Same struct flock layout dpkg/apt use (LP64: short, short, off_t, off_t,
+# pid_t). Waits for any apt transaction, hooks included; bounded so a wedged
+# foreground apt cannot hang the preflight. HATCH_OS_INTENT_LOCK_TIMEOUT is
+# a test override.
+my $wait = $ENV{HATCH_OS_INTENT_LOCK_TIMEOUT} || 120;
+my $locked = 0;
+if (sysopen(my $fh, $lock, O_RDWR | O_CREAT, 0640)) {
+    my $want = pack("s s x4 q q i x4", F_WRLCK, 0, 0, 0, 0);
+    $locked = eval {
+        local $SIG{ALRM} = sub { die "timeout\n" };
+        alarm $wait;
+        my $ok = fcntl($fh, F_SETLKW, $want);
+        alarm 0;
+        $ok;
+    };
+    $main::held = $fh if $locked;
+}
+unless ($locked) {
+    print STDERR "preflight-opportunistic: dpkg frontend lock unavailable; skipping dpkg baseline reseed\n";
+    exit 0;
+}
+exit(system("sh", "-c", $cmd) >> 8);
+LOCKED
+}
+reseed_dpkg_state
+'
+# END test-extracted: dpkg-reseed
+set +e
+# Hardened entry removes forbidden capabilities in trusted code before any
+# guest shell or dynamic loader runs. An entry failure never retries as legacy.
+enter_runtime_cell /bin/sh -c "$in_cell_snapshot_reset" \
+    || echo "preflight-opportunistic: recorder snapshot reset failed (best-effort; continuing)" >&2
+set -e
+
+rc=0
+if [ "$backoff_engaged" -eq 0 ]; then
+    set +e
+    enter_runtime_cell /bin/sh -c "$in_cell_reconcile"
+    rc=$?
+    set -e
+else
+    echo "preflight-opportunistic: package reconcile skipped (backoff engaged)"
+fi
+
+if [ "$rc" -eq 0 ]; then
+    echo "preflight-opportunistic: package reconcile complete"
+else
+    # Loud but NON-FAILING: this unit is opportunistic by contract (nothing
+    # Requires= it, and it re-runs on the next cell restart via PartOf=), so
+    # a reconcile failure must not fail the unit — a failed oneshot flips
+    # `systemctl is-system-running` to degraded for the rest of the boot,
+    # and the control plane's replace health gate requires exactly
+    # "running", so one transient apt/egress hiccup at candidate boot (e.g.
+    # a 407 from the cell egress proxy) would otherwise permanently fail
+    # that VM's replacement health checks. Visibility stays in the journal
+    # line below, same posture as the ledger replay half.
+    echo "preflight-opportunistic: package reconcile failed (exit $rc); see output above (unit stays successful: opportunistic contract, retried at next cell restart)" >&2
+fi
+
+# BEGIN test-extracted: ledger-maintenance
+# Rewrite the live ledger as its single-entry fold so it stops growing replay
+# cost forever. The rewrite runs in-cell as the guest (the ledger dir is
+# guest-writable; host root never writes there), refuses unless the live file
+# still starts with exactly the snapshotted bytes, and carries over anything
+# the recorder appended since. The recorder only ever runs as apt's
+# DPkg::Post-Invoke hook, i.e. inside a transaction holding the dpkg frontend
+# lock, so the whole validate/copy/rename runs under that same lock (a perl
+# fcntl holder that outlives the work: fcntl locks are per-process). No
+# recorder can append mid-rewrite, so nothing lands in the old inode and
+# appends keep their order. If the lock cannot be taken the rewrite is
+# skipped: it is optional and the next pass retries.
+# compact_rc describes the command outcome: 0/10 published (without/with a
+# tail), 20 already compact, 5 lock unavailable, other statuses refused/failed.
+compact_os_intent_ledger() {
+    compact_rc=1
+    [ -s "$ledger_snapshot.compacted" ] && [ -n "$maintenance_hash" ] || return 0
+    if cmp -s "$ledger_snapshot" "$ledger_snapshot.compacted"; then
+        compact_rc=20
+        return 0
+    fi
+    snapshot_bytes="$(wc -c < "$ledger_snapshot" | tr -cd '0-9')"
+    [ -n "$snapshot_bytes" ] || return 0
+    in_cell_compact='
+# os-intent-compact
+set -eu
+export snap_bytes snap_hash
+command -v perl >/dev/null 2>&1 || exit 5
+# Runs the rewrite (stdin: the compacted entry) as a child of a process
+# holding the dpkg frontend lock; exits 5 when the lock is unavailable.
+lock_runner=$(cat <<\LOCKRUN
+use Fcntl; my ($lock, $cmd) = @ARGV; my $wait = $ENV{HATCH_OS_INTENT_LOCK_TIMEOUT} || 120; sysopen(my $fh, $lock, O_RDWR | O_CREAT, 0640) or exit 5; my $want = pack("s s x4 q q i x4", F_WRLCK, 0, 0, 0, 0); my $ok = eval { local $SIG{ALRM} = sub { die "timeout\n" }; alarm $wait; my $r = fcntl($fh, F_SETLKW, $want); alarm 0; $r }; exit 5 unless $ok; exit(system("sh", "-c", $cmd) >> 8);
+LOCKRUN
+)
+compact_body=$(cat <<\BODY
+set -eu
+d=/var/lib/hatch/os-intent
+l="$d/ledger.jsonl"
+if [ ! -f "$l" ] || [ -L "$l" ]; then exit 3; fi
+cur="$(stat -c %s "$l")"
+[ "$cur" -ge "$snap_bytes" ] || exit 3
+[ "$(head -c "$snap_bytes" "$l" | sha256sum | cut -d" " -f1)" = "$snap_hash" ] || exit 3
+tmp="$(mktemp "$d/.ledger.compact.XXXXXX")"
+trap "rm -f \"$tmp\"" EXIT
+cat > "$tmp"
+tail -c +"$((snap_bytes + 1))" "$l" >> "$tmp"
+chmod --reference="$l" "$tmp" || exit 4
+if ! sync -- "$tmp"; then
+    echo "preflight-opportunistic: os-intent temporary ledger sync failed; leaving source unchanged" >&2
+    exit 4
+fi
+mv -f "$tmp" "$l"
+trap - EXIT
+if ! sync -- "$d"; then
+    echo "preflight-opportunistic: os-intent ledger published but directory sync failed" >&2
+fi
+[ "$cur" -eq "$snap_bytes" ] || exit 10
+exit 0
+BODY
+)
+exec perl -e "$lock_runner" /var/lib/dpkg/lock-frontend "$compact_body"
+'
+    enter_runtime_cell /bin/sh -c "snap_bytes=$snapshot_bytes snap_hash=$maintenance_hash$in_cell_compact" \
+        < "$ledger_snapshot.compacted"
+    compact_rc=$?
+    return 0
+}
+
+# The receipt certifies the bytes replay last restored; their host-verified
+# equivalent fold inherits it, so a rewrite never forces a second replay.
+os_intent_receipt_follow_rewrite() {
+    _prior_receipt="$(enter_runtime_cell /bin/sh -c 'cat /var/lib/hatch-preflight/os-intent-replayed.sha256 2>/dev/null' \
+        2>/dev/null | tr -cd 'a-f0-9' | cut -c1-64)"
+    [ "$_prior_receipt" = "$maintenance_hash" ] || return 0
+    enter_runtime_cell /bin/sh -c "install -d -m 0755 /var/lib/hatch-preflight && printf '%s\n' $candidate_hash > /var/lib/hatch-preflight/os-intent-replayed.sha256" \
+        || echo "preflight-opportunistic: failed to move replay receipt to the compacted ledger (best-effort)" >&2
+}
+
+# Maintenance runs regardless of replay admission and receipts, and carries
+# the receipt and backoff records across an equivalent rewrite. Only the host
+# reader can verify what the cell published; a guest exit code is diagnostic.
+maintain_os_intent_ledger() {
+    snapshot_os_intent_ledger
+    maintenance_hash="$snapshot_hash"
+    [ -n "$maintenance_hash" ] || return 0
+    if ! fold_os_intent_ledger "$ledger_snapshot"; then
+        echo "preflight-opportunistic: os-intent maintenance has no complete fold; leaving source unchanged" >&2
+        os_intent_backoff_resnapshot_check
+        return 0
+    fi
+    if [ ! -s "$ledger_snapshot.compacted" ] || cmp -s "$ledger_snapshot" "$ledger_snapshot.compacted"; then
+        os_intent_backoff_resnapshot_check
+        return 0
+    fi
+    candidate_hash="$(sha256sum "$ledger_snapshot.compacted" | cut -d' ' -f1)"
+    case "$candidate_hash" in
+        *[!a-f0-9]*) candidate_hash="" ;;
+    esac
+    if [ "${#candidate_hash}" -ne 64 ]; then
+        echo "preflight-opportunistic: os-intent candidate hash unavailable; leaving source unchanged" >&2
+        os_intent_backoff_resnapshot_check
+        return 0
+    fi
+    compact_os_intent_ledger
+    # Capture the candidate hash first: every snapshot removes staged output.
+    snapshot_os_intent_ledger
+    if [ "$snapshot_hash" != "$maintenance_hash" ]; then
+        # Unless the host still reads the source bytes, the cell may have
+        # published a replacement. The in-cell rename leaves the guest's own
+        # group: hatch-shared is unmapped in the cell user namespace, so the
+        # guest cannot carry it over. Heal from the host exactly like the
+        # cutover conversion does (-h: the dir is cell-writable, never follow
+        # a guest-planted symlink).
+        chown -h hatch-daemon:hatch-shared /var/lib/hatch/os-intent/ledger.jsonl 2>/dev/null \
+            || echo "preflight-opportunistic: failed to restore os-intent ledger ownership (best-effort)" >&2
+    fi
+    if [ -z "$snapshot_hash" ]; then
+        echo "preflight-opportunistic: os-intent maintenance readback unavailable; outcome unknown (rewrite exit $compact_rc)" >&2
+        return 0
+    elif [ "$snapshot_hash" = "$maintenance_hash" ]; then
+        echo "preflight-opportunistic: os-intent maintenance observed source unchanged (rewrite exit $compact_rc)"
+    elif [ "$snapshot_hash" = "$candidate_hash" ]; then
+        echo "preflight-opportunistic: os-intent maintenance observed compacted ledger (rewrite exit $compact_rc)"
+        os_intent_receipt_follow_rewrite
+        if [ "$decision_hash" = "$maintenance_hash" ] && os_intent_backoff_preserve_rewrite; then
+            return 0
+        fi
+    else
+        echo "preflight-opportunistic: os-intent maintenance observed different ledger contents (rewrite exit $compact_rc)"
+    fi
+    os_intent_backoff_resnapshot_check
+}
+# END test-extracted: ledger-maintenance
+
+# --- Per-VM package-intent ledger replay ---
+# The cell boots from the image-local, digest-keyed base every boot, so
+# user/agent-installed OS packages do not persist in the rootfs. The
+# hatch-image cell base records every apt/dpkg transition OS-level via a
+# DPkg::Post-Invoke hook (hatch-apt-intent-record: dpkg-state snapshot diff)
+# that appends
+#   {"v":1,"ts":N,"event":"dpkg-post-invoke","added":[...],"removed":[...]}
+# JSONL entries — plus one {"baseline":true} seed line — to
+# /var/lib/hatch/os-intent/ledger.jsonl, read here from the HOST path, which
+# post-mount is the RV-backed ledger. Entries are folded IN ORDER, last
+# action per package wins, into a net install set and a net remove set: a
+# package installed and later removed is not resurrected, and a removal
+# later reverted is not replayed. Removals replay BEFORE installs so a later
+# install that depends on an earlier removal's package pulls it back as a
+# dependency, matching the user's real end state. The legacy
+# {"op":"apt-install","pkgs":[...]} shape and the cutover converter's
+# {"event":"converted","pkgs":[...]} entries (see the conversion block at
+# the call site below) are also accepted; both fold as installs.
+#
+# A receipt (sha256 of the ledger) written INSIDE the cell rootfs after a
+# fully successful pass skips the whole replay while nothing changed; a
+# digest-change rebuild or ReplaceVM wipes the rootfs and the receipt with
+# it — exactly the moments a full replay is needed again.
+#
+# STRICTLY best-effort: each malformed or failing ledger line is logged and
+# skipped, per-package failures never fail the unit, and a failed pass just
+# withholds the receipt so the next cell restart retries. Fleet-typical VMs
+# have an empty or absent ledger, so the common case is a no-op.
+replay_os_intent_ledger() {
+    # RT-11: every read below uses the ONE-OPEN snapshot re-taken immediately
+    # before this call (O_NOFOLLOW|O_NONBLOCK python copy into root-only
+    # /run), so the hash, the receipt, and the parsed lines are the same
+    # bytes and no re-open can be redirected or FIFO-wedged by the guest.
+    ledger="$ledger_snapshot"
+    if [ -z "$snapshot_hash" ] || [ ! -s "$ledger" ]; then
+        echo "preflight-opportunistic: no os-intent ledger snapshot; skipping replay"
+        return 0
+    fi
+
+    # Receipt fast path. The receipt lives in (and is read from) the cell
+    # rootfs via nsenter — cell-controlled content — so it is sanitized to
+    # hex and used only for an equality check: at worst a forged receipt
+    # skips or repeats an idempotent pass on behalf of a principal (in-cell
+    # root) that can already run apt directly.
+    ledger_hash="$snapshot_hash"
+    # Complete the bounded fold before any receipt shortcut. A refusal is
+    # a deliberate skip, not package failure or evidence for a new receipt.
+    fold_rc=0
+    fold_os_intent_ledger "$ledger" || fold_rc=$?
+    case "$fold_rc" in
+        0) ;;
+        2) return 0 ;;
+        *)
+            echo "preflight-opportunistic: os-intent ledger fold failed (host error); skipping replay" >&2
+            return 1
+            ;;
+    esac
+    if [ -n "$ledger_hash" ]; then
+        prior_hash="$(enter_runtime_cell /bin/sh -c 'cat /var/lib/hatch-preflight/os-intent-replayed.sha256 2>/dev/null' \
+            2>/dev/null | tr -cd 'a-f0-9' | cut -c1-64)"
+        if [ "$prior_hash" = "$ledger_hash" ]; then
+            echo "preflight-opportunistic: os-intent ledger unchanged since last successful replay; skipping"
+            return 0
+        fi
+    fi
+
+    if [ -z "$net_install" ] && [ -z "$net_remove" ]; then
+        echo "preflight-opportunistic: os-intent ledger contains no replayable package deltas"
+        return 0
+    fi
+    [ -z "$net_remove" ] || echo "preflight-opportunistic: replaying os-intent removals: $net_remove"
+    [ -z "$net_install" ] || echo "preflight-opportunistic: replaying os-intent installs: $net_install"
+
+    # One nsenter, "verb pkg" lines on stdin (never on a shell-interpolated
+    # command line), removals first. dpkg-query Status-Status makes the
+    # replay idempotent — unlike `dpkg -s` it distinguishes a
+    # removed-but-config-files package from an installed one, so a
+    # remove/reinstall cycle replays correctly. Per-package failures are
+    # logged, counted, and never fail the unit; a non-zero exit only
+    # withholds the receipt so the next cell restart retries. The trailing
+    # autoclean prunes no-longer-downloadable .debs from the RV-backed
+    # archive cache (/var/cache/apt/archives, see htch-runtime.nspawn) so
+    # the persistent cache never grows unboundedly.
+    # The snapshot reset runs TWICE by design: once before the manifest
+    # reconcile (its apt run fires the recorder), and again here, prepended
+    # to the replay payload — on the FIRST cutover boot the pre-reconcile
+    # reset no-ops (no snapshot exists yet), the conversion then seeds the
+    # snapshot from the RETIRED rootfs, and an unreset replay would log
+    # every not-yet-reinstalled package as removed; a single failed install
+    # would then fold as a PERMANENT net-remove. The reset is idempotent
+    # and cheap (one dpkg-query), so the double run costs nothing. Because
+    # the recorder is silenced while the replay runs, every replay apt run
+    # also reseeds inside its own lock (reseed_hook), and the non-apt dpkg
+    # heal plus a closing pass reseed under the frontend lock.
+    in_cell_replay='
+# Replay installs restore recorded intent; they are not new intent. Point
+# the DPkg::Post-Invoke recorder at an absent dir (it exits 0 silently)
+# so it cannot append every reinstalled package back onto the ledger: that
+# self-feeding grew ledgers by one burst per cell restart, to six figures
+# of lines. Silencing it also freezes its dpkg-state.txt baseline, so
+# each replay apt run carries reseed_hook: apt runs it after the silenced
+# recorder and before releasing the frontend lock, so the next foreground
+# apt run always diffs against the replayed state (a removal of a
+# just-replayed package stays recorded) and no reseed can interleave with
+# a foreground run between its dpkg change and its own recorder hook.
+# Recorder contract (/usr/local/sbin/hatch-apt-intent-record in the cell
+# image): `[ -d "$INTENT_DIR" ] || exit 0`. The path sits under procfs so
+# the guest cannot create it and re-enable recording mid-replay.
+HATCH_OS_INTENT_DIR=/proc/hatch-os-intent-replay-silenced
+HATCH_OS_INTENT_SEED_BASELINE=1
+export HATCH_OS_INTENT_DIR HATCH_OS_INTENT_SEED_BASELINE
+index_refreshed=0
+failures=0
+# Recover an interrupted dpkg FIRST: with the unit detached from the boot
+# health gate (Type=exec), a reboot, deploy, or cell stop can land while
+# a replay apt run is mid-transaction, and an unrecovered dpkg db fails
+# every apt call below — the replay would fail forever (receipt withheld
+# each pass) until a human ran this same command. On a clean db this is
+# a fast no-op. A failure counts like any other (receipt withheld, next
+# restart retries) and the pass continues: removals against a
+# still-wedged db just fail and count individually.
+if ! nice -n 10 ionice -c3 env DEBIAN_FRONTEND=noninteractive dpkg --configure -a; then
+    failures=$((failures + 1))
+    echo "preflight-opportunistic: os-intent replay: dpkg --configure -a FAILED (best-effort; continuing)" >&2
+fi
+# Bare dpkg runs no DPkg::Post-Invoke hooks: reseed after the heal under
+# the frontend lock instead.
+reseed_dpkg_state
+while read -r verb pkg; do
+    [ -n "$pkg" ] || continue
+    if status="$(dpkg-query -W -f '\''${db:Status-Status}'\'' "$pkg" 2>/dev/null)"; then
+        :
+    else
+        query_rc=$?
+        if [ "$query_rc" -ne 1 ]; then
+            failures=$((failures + 1))
+            echo "preflight-opportunistic: os-intent replay: status query for $pkg FAILED (exit $query_rc; skipping package)" >&2
+            continue
+        fi
+        status=""
+    fi
+    case "$verb" in
+        remove)
+            if [ "$status" != "installed" ]; then
+                echo "preflight-opportunistic: os-intent replay: $pkg already absent"
+                continue
+            fi
+            if nice -n 10 ionice -c3 env DEBIAN_FRONTEND=noninteractive apt-get -o "$reseed_hook" remove -y "$pkg"; then
+                echo "preflight-opportunistic: os-intent replay: removed $pkg"
+            else
+                failures=$((failures + 1))
+                echo "preflight-opportunistic: os-intent replay: FAILED to remove $pkg (best-effort; continuing)" >&2
+            fi
+            ;;
+        install)
+            if [ "$status" = "installed" ]; then
+                echo "preflight-opportunistic: os-intent replay: $pkg already installed"
+                continue
+            fi
+            # Cache-first: the RV-backed /var/cache/apt/archives survives
+            # reboots, rootfs rebuilds, and image rolls, so a version the
+            # cell installed before is usually already on local disk.
+            # --no-download resolves and unpacks purely from cache when the
+            # lists can still resolve the name; on any miss this falls
+            # through to the index+fetch path below. Keeps same-generation
+            # retries entirely off the network.
+            if nice -n 10 ionice -c3 env DEBIAN_FRONTEND=noninteractive apt-get -o "$reseed_hook" install -y --no-download --no-install-recommends "$pkg" >/dev/null 2>&1; then
+                echo "preflight-opportunistic: os-intent replay: installed $pkg from local archive cache"
+                continue
+            fi
+            # Lazy index refresh, once per pass, only when an install will
+            # actually run: a rebuilt cell rootfs ships no Ubuntu package
+            # index (the base carries only the cli.github.com and
+            # pkg.cloudflare.com lists) and nothing else populates one —
+            # the cell never reaches timers.target, and hatch-manifest only
+            # updates when the manifest itself has packages to install. apt
+            # cannot resolve a name without an index, so without this every
+            # replay install fails "E: Unable to locate" while removals
+            # (local dpkg db only) keep succeeding — the replay could only
+            # subtract. ensure-rootfs.sh has already written ubuntu.sources
+            # into the rootfs by the time the cell is up. A failed update
+            # counts as a failure (receipt withheld, next restart retries)
+            # but the pass continues: a same-rootfs reboot may still hold
+            # lists from an earlier successful pass, and removals never
+            # need the index. Pure-removal and receipt-verify passes never
+            # reach this line, so they stay off the network.
+            if [ "$index_refreshed" -eq 0 ]; then
+                index_refreshed=1
+                # Purge index-fetch DEBRIS before updating: a failed update
+                # leaves partial list files behind, and on the persistent
+                # overlay upper they accumulate across retry passes — each
+                # later update then parses the whole growing pile (observed
+                # multi-GB apt RSS on long-retrying VMs). Only the partial
+                # dir: valid lists stay, so this never forces extra fetches.
+                rm -rf /var/lib/apt/lists/partial 2>/dev/null || true
+                # nice/ionice on every replay apt run: on rollout boots
+                # the replay contends inside the delegated cell cgroup while
+                # the daemon races to execution-ready.
+                if ! nice -n 10 ionice -c3 env DEBIAN_FRONTEND=noninteractive apt-get update; then
+                    failures=$((failures + 1))
+                    echo "preflight-opportunistic: os-intent replay: apt-get update FAILED (best-effort; installs may not resolve)" >&2
+                fi
+            fi
+            if nice -n 10 ionice -c3 env DEBIAN_FRONTEND=noninteractive apt-get -o "$reseed_hook" install -y --no-install-recommends "$pkg"; then
+                echo "preflight-opportunistic: os-intent replay: installed $pkg"
+            else
+                failures=$((failures + 1))
+                echo "preflight-opportunistic: os-intent replay: FAILED to install $pkg (best-effort; continuing)" >&2
+            fi
+            ;;
+    esac
+done
+# Closing pass, under the frontend lock: a dpkg run that failed mid-way may
+# not have reached its Post-Invoke hooks.
+reseed_dpkg_state
+DEBIAN_FRONTEND=noninteractive apt-get autoclean -y >/dev/null 2>&1 || true
+[ "$failures" -eq 0 ] || exit 1
+exit 0
+'
+    {
+        for pkg in $net_remove; do printf 'remove %s\n' "$pkg"; done
+        for pkg in $net_install; do printf 'install %s\n' "$pkg"; done
+    } | enter_runtime_cell /bin/sh -c "$in_cell_snapshot_reset$in_cell_replay"
+    replay_rc=$?
+
+    if [ "$replay_rc" -ne 0 ]; then
+        echo "preflight-opportunistic: os-intent replay pass had failures (best-effort; receipt withheld so the next cell restart retries)" >&2
+        return 1
+    fi
+    echo "preflight-opportunistic: os-intent replay pass complete"
+    if [ -n "$ledger_hash" ]; then
+        enter_runtime_cell /bin/sh -c "install -d -m 0755 /var/lib/hatch-preflight && printf '%s\n' $ledger_hash > /var/lib/hatch-preflight/os-intent-replayed.sha256" \
+            || echo "preflight-opportunistic: failed to write replay receipt (best-effort; next boot re-runs the idempotent pass)" >&2
+    fi
+    return 0
+}
+
+# --- One-time cutover conversion: old serving rootfs -> os-intent ledger ---
+# RVs predating the image-local-rootfs cutover carry user-installed packages
+# only in the retired serving-tree rootfs (kept untouched on the RV for
+# rollback/forensics; see ensure-rootfs.sh). convert-cell-intent
+# (image-vendored) appends one {"event":"converted","pkgs":[...]} ledger
+# entry for every installed non-base package and seeds dpkg-state.txt from
+# the retired tree; the replay below then folds those as installs. Done-
+# marker idempotent, so this per-boot invocation converts exactly once per
+# RV. The replay RE-SNAPSHOTS the ledger after this conversion runs, so the
+# converted entry is folded in the same pass; only post-mount (this
+# unit is After=hatch-rv.target). Host-side read of a guest-written tree:
+# refuse guest-planted symlinks on the dpkg-status path components, same
+# posture as ensure-rootfs.sh's /usr/local seed. Strictly best-effort: any
+# skip or failure is loud, never fails the unit, and retries next restart.
+# Run the image converter against a ROOT-OWNED staging dir the cell cannot
+# reach (parent /var/lib/hatch is root-owned and not bridged wholesale),
+# then land the results on the real, guest-writable os-intent dir through
+# O_NOFOLLOW|O_NONBLOCK fds with regular-file checks. The previous shell
+# `-L` test was TOCTOU-racy: the guest could re-plant a symlink between the
+# check and the converter's path-based host-root open("a"), steering a root
+# append onto an arbitrary host file.
+# BEGIN test-extracted: cutover-conversion
+convert_via_staging() {
+    staging="/var/lib/hatch/.os-intent-convert.$$"
+    rm -rf "$staging"
+    mkdir -m 0700 "$staging" || return 1
+    if ! python3 "$cutover_converter" convert \
+        --old-rootfs "$retired_rootfs" \
+        --base-manifest "$cell_base_manifest" \
+        --out "$staging"; then
+        rm -rf "$staging"
+        return 1
+    fi
+    python3 "$os_intent_helper" land-conversion "$staging" /var/lib/hatch/os-intent
+    conversion_rc=$?
+    rm -rf "$staging"
+    return "$conversion_rc"
+}
+# END test-extracted: cutover-conversion
+
+retired_rootfs="/hatch/runtime-cell/rootfs"
+cutover_converter="/opt/hatch-image/bin/convert-cell-intent"
+cell_base_manifest="/opt/hatch-image/cell-base.packages.txt"
+if [ -e /var/lib/hatch/os-intent/converted.done ]; then
+    # Converted on an earlier boot (the marker is also re-checked inside the
+    # converter). Skipping here saves a per-boot python3 exec on every
+    # cutover-era RV forever, and keeps the staging pass idempotent: a
+    # guest-deleted marker at worst re-appends a duplicate converted entry,
+    # which the fold treats as a no-op.
+    :
+elif [ -f "$retired_rootfs/var/lib/dpkg/status" ]; then
+    # A retired serving tree exists, so this VM's pre-cutover packages need
+    # conversion. Every skip below is LOUD: the silent no-op journal on a
+    # missing converter reads exactly like a VM that never installed a
+    # package, hiding unrestored user packages behind an image-side artifact
+    # regression the install assert does not cover.
+    if [ ! -f "$cutover_converter" ]; then
+        echo "preflight-opportunistic: retired rootfs present but cutover converter missing at $cutover_converter; skipping cutover conversion (per-VM packages stay unrestored; retried at next cell restart)" >&2
+    elif [ -L "$retired_rootfs/var" ] || [ -L "$retired_rootfs/var/lib" ] \
+        || [ -L "$retired_rootfs/var/lib/dpkg" ] \
+        || [ -L "$retired_rootfs/var/lib/dpkg/status" ]; then
+        echo "preflight-opportunistic: REFUSING cutover conversion: retired rootfs plants a symlink on the dpkg status path" >&2
+    elif ! command -v python3 >/dev/null 2>&1; then
+        echo "preflight-opportunistic: python3 unavailable on host; skipping cutover conversion" >&2
+    elif [ ! -f "$cell_base_manifest" ]; then
+        echo "preflight-opportunistic: cell base manifest missing at $cell_base_manifest; skipping cutover conversion" >&2
+    elif convert_via_staging; then
+        echo "preflight-opportunistic: cutover conversion pass complete (no-op after first success)"
+        # Ownership heal: the converter runs as host root, but the ledger's
+        # appender is the in-cell recorder (guest root = hatch-daemon on the
+        # host; host uid 0 is unmapped in the cell, so a root-owned ledger is
+        # un-appendable in-cell and installs silently stop being recorded).
+        # rv-graft pre-creates ledger.jsonl recorder-owned before we run;
+        # this heals any file a host-root writer created anyway (earlier
+        # build, manual run). -h: the dir is cell-writable, never follow a
+        # guest-planted symlink.
+        chown -h hatch-daemon:hatch-shared \
+            /var/lib/hatch/os-intent/ledger.jsonl \
+            /var/lib/hatch/os-intent/dpkg-state.txt 2>/dev/null || true
+    else
+        echo "preflight-opportunistic: cutover conversion failed (best-effort; retried at next cell restart)" >&2
+    fi
+fi
+
+# BEGIN test-extracted: finish-os-intent
+# Production and the scenario harness share the post-conversion sequence.
+# Maintenance never changes the already-latched admission decision.
+finish_os_intent_preflight() {
+    _finish_reconcile_rc="$1"
+    set +e
+    maintain_os_intent_ledger
+    replay_rc=0
+    if [ "$backoff_engaged" -eq 0 ]; then
+        # Re-snapshot AFTER the cutover conversion and maintenance above: the
+        # conversion appends its converted-package entry to the LIVE ledger,
+        # and the replay reads only the snapshot — a start-of-script copy
+        # would skip the user's pre-migration packages on exactly the
+        # migration boot (and the early return would also skip the dpkg-state
+        # reset, letting the next fold mark every bespoke package removed:
+        # permanent loss). Neither conversion nor maintenance lists can stand
+        # in for current replay inputs. Even a receipt hit must leave a fresh
+        # fold behind.
+        snapshot_os_intent_ledger
+        os_intent_backoff_resnapshot_check
+        replay_os_intent_ledger
+        replay_rc=$?
+        os_intent_backoff_record "$_finish_reconcile_rc" "$replay_rc"
+    else
+        echo "preflight-opportunistic: os-intent replay skipped (backoff engaged)"
+    fi
+    set -e
+    return 0
+}
+# END test-extracted: finish-os-intent
+finish_os_intent_preflight "$rc"
+
+# Always exit 0 (opportunistic contract, see header): the reconcile outcome
+# was already logged loudly above, and a failed oneshot would degrade
+# is-system-running for the whole boot. The ledger replay is best-effort by
+# contract and never contributes either.
+exit 0

@@ -1,0 +1,110 @@
+#!/bin/bash -p
+# hatch-git: installed as /usr/lib/git-core/git (git-* builtins are symlinks to it, and git runs its own child
+# git processes from there); /usr/bin/git is a symlink to it; the real binary is /usr/lib/git-core/git.real.
+# Rule: a repository's own files cannot select code to run. git reads only config keys that git itself writes,
+# in repo and worktree scope. Any other key there (fsmonitor, filters, drivers, aliases, pager, includes, hook.*,
+# ... present or future) is moved aside before git starts, and a hooks dir that holds anything but *.sample is
+# moved aside too. Hooks are also switched off for the command itself (core.hooksPath=/dev/null), because a
+# checkout can write a tracked hook into a git dir that lives inside the worktree and run it in the same command.
+# Global scope is read from /var/lib/hatch/git/config, outside HOME: the tool HOME is the workspace where archives
+# get unpacked, so ~/.gitconfig is not reliably the owner's. Out of scope by design: /etc/gitconfig (root-owned)
+# and caller -c / --config-env / GIT_CONFIG_* (the agent's own choices, not the repository's; they still win).
+REAL=/usr/lib/git-core/git.real
+export GIT_CONFIG_GLOBAL=${GIT_CONFIG_GLOBAL:-/var/lib/hatch/git/config}   # RV-backed cell-state bridge, survives rootfs rebuilds
+export GIT_CONFIG_PARAMETERS="'core.hookspath=/dev/null'${GIT_CONFIG_PARAMETERS:+ $GIT_CONFIG_PARAMETERS}"   # caller's -c lands after ours, so it wins
+n=${0##*/}; [ "$n" = git ] || set -- "${n#git-}" "$@"   # dashed builtin (git-upload-pack <dir>) == git upload-pack <dir>
+OPATH=$PATH; PATH=/usr/bin:/bin   # cwd is attacker-controlled: never resolve our own tools via a relative PATH entry
+# Keys git writes itself (init/clone/fetch/branch/worktree/submodule/sparse-checkout/maintenance/config --global)
+# plus a few inert keys agents set. Names as `git config --list` prints them: section/key lowercase, subsection
+# verbatim. extensions.* only describe the on-disk format (git refuses unknown ones), so all are kept.
+ALLOW='^(core\.(repositoryformatversion|filemode|bare|logallrefupdates|symlinks|ignorecase|precomposeunicode|sparsecheckout|sparsecheckoutcone|worktree|sharedrepository)|index\.sparse|extensions\.[^.]+|receive\.denynonfastforwards|remote\..+\.(url|pushurl|fetch|push|mirror|tagopt|promisor|partialclonefilter|gh-resolved)|branch\..+\.(remote|merge)|submodule\..+\.(url|active|branch)|submodule\.active|maintenance\.(auto|strategy|repo)|user\.(name|email)|pull\.(rebase|ff)|push\.(default|autosetupremote)|init\.defaultbranch|safe\.directory)$'
+STRATS='^(ort|recursive|resolve|octopus|ours|subtree)?$'
+run() { PATH=$OPATH; exec "$REAL" "$@"; }
+die() { echo "hatch-git: $*" >&2; exit 128; }
+cfg() { (unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_CONFIG GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT
+  GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null exec "$REAL" -C / -P config "$@"); }   # reads only --file
+[ -e "$GIT_CONFIG_GLOBAL" ] || [ ! -f "${HOME:-/}/.gitconfig" ] || for k in user.name user.email; do   # one-time move of the identity an agent set
+  v=$(cfg --file "$HOME/.gitconfig" --no-includes "$k") && cfg --file "$GIT_CONFIG_GLOBAL" "$k" "$v"; done 2>/dev/null   # never helpers, never aliases
+
+scrub() { # $1 = config file: keep only allowlisted keys; anything else moves the file aside
+  local f=$1 recs=() keep=() nbad=0 r k v q t
+  [ -e "$f" ] || [ -L "$f" ] || return 0
+  if [ -f "$f" ]; then mapfile -d '' recs < <(cfg --file "$f" --no-includes -z --list); wait $! || die "cannot parse $f"
+  else nbad=1; fi   # FIFO, device, dir, /dev/stdin link: never read it
+  [ -L "$f" ] && nbad=$((nbad+1))   # a symlink can point at a tracked file that a checkout rewrites
+  for r in "${recs[@]}"; do k=${r%%$'\n'*}
+    if [[ $k =~ $ALLOW ]] && { [ "$k" != core.worktree ] || wt_ok "$f" "${r#*$'\n'}"; }; then keep+=("$r"); else nbad=$((nbad+1)); fi
+  done
+  [ $nbad = 0 ] && return 0
+  q="$f.untrusted.$(date +%s).$$"; t="$f.hatch-git.$$"; rm -f "$t"; : > "$t" || die "cannot quarantine $f"
+  for r in "${keep[@]}"; do [[ $r == *$'\n'* ]] && v=${r#*$'\n'} || v=true   # bare "key" means true
+    cfg --file "$t" --add "${r%%$'\n'*}" "$v" || { rm -f "$t"; die "cannot rewrite $f"; }; done
+  mv "$f" "$q" && mv "$t" "$f" || die "cannot quarantine $f"
+  echo "hatch-git: moved $f to $q and kept only the keys git writes itself ($nbad other entries dropped)" >&2
+  logger -t hatch-git "quarantined $f" 2>/dev/null; }
+
+wt_ok() { # core.worktree is only trusted if that worktree's .git file points back at this gitdir (builtins only: hot path)
+  local w=$2 l p; [ "${w#/}" != "$w" ] || w=${1%/*}/$w
+  IFS= read -r l < "$w/.git" 2>/dev/null || return 1; p=${l#gitdir: }; [ "$p" != "$l" ] && [ -n "$p" ] || return 1
+  [ "${p#/}" != "$p" ] || p=$w/$p
+  p=$(cd -P -- "$p" 2>/dev/null && pwd -P) && [ "$p" = "$(cd -P -- "${1%/*}" && pwd -P)" ]; }
+
+case ${1:-} in -v|--version|--exec-path|--html-path|--man-path|--info-path|--list-cmds=*) run "$@";; esac   # pure queries
+
+opts=(); args=("$@")
+while [ ${#args[@]} -gt 0 ]; do
+  case ${args[0]} in
+    -C|-c|--git-dir|--work-tree|--config-env) [ ${#args[@]} -ge 2 ] || die "missing value for ${args[0]}"
+      opts+=("${args[@]:0:2}"); args=("${args[@]:2}");;
+    --git-dir=*|--work-tree=*|--config-env=*|--bare) opts+=("${args[0]}"); args=("${args[@]:1}");;
+    -p|-P|--paginate|--no-pager|--no-replace-objects|--no-lazy-fetch|--no-optional-locks|--no-advice|\
+    --literal-pathspecs|--glob-pathspecs|--noglob-pathspecs|--icase-pathspecs|--namespace=*|--attr-source=*) args=("${args[@]:1}");;
+    --namespace|--attr-source|--shallow-file) args=("${args[@]:2}");;   # --shallow-file: internal, fetch children
+    -h|--help) break;;   # `git --help <cmd>` reads repo config (man/help viewers): treat it as a command
+    -*) die "unsupported global option ${args[0]}";;
+    *) break;;
+  esac
+done
+
+rp() { local o; o=$("$REAL" "${@:2}" -P rev-parse --path-format=absolute "$1" 2>/dev/null && echo .) || return 1
+  o=${o%.}; out=${o%$'\n'}; }   # exact path in $out: keep newlines an archive can put in dir names
+giterr() { LC_ALL=C LANGUAGE=C "$REAL" "$@" -P rev-parse --git-dir 2>&1 >/dev/null | head -n1; }   # why discovery failed
+norepo() { [[ $(giterr "$@") == "fatal: not a git repository"* ]]; }   # only git's own "nothing here" is a pass; a repo git cannot read is refused
+case ${args[0]:-} in
+  upload-pack|receive-pack|upload-archive|upload-archive--writer)   # repo is the last argument, opened like enter_repo()
+    d=${args[${#args[@]}-1]}; for s in /.git "" .git/.git .git; do where=(--git-dir="$d$s"); rp --git-common-dir "${where[@]}" && break; done ||
+      die "no repository at $d";;
+  *) where=("${opts[@]}"); rp --git-common-dir "${where[@]}" || { norepo "${where[@]}" && run "$@"   # not in a repo: nothing local to read
+       die "a repository is here but git cannot read its config ($(giterr "${where[@]}")); repair .git/config first, nothing ran"; };;
+esac
+common=$out; rp --git-dir "${where[@]}" || die "cannot resolve the git dir"; gitdir=$out
+
+quarantine_hooks() { local q; q="$1/hooks.untrusted.$(date +%s).$$"; mv "$1/hooks" "$q" && mkdir "$1/hooks" || die "cannot quarantine $1/hooks"
+  echo "hatch-git: moved $1/hooks to $q (repo hooks never run here)" >&2; logger -t hatch-git "quarantined $1/hooks" 2>/dev/null; }
+unhook() { local h   # $1 = common dir
+  [ -L "$1/hooks" ] && { quarantine_hooks "$1"; return; }   # a link (even dangling) can point at a tracked dir that the next checkout fills in
+  for h in "$1"/hooks/*; do [ -e "$h" ] || [ -L "$h" ] || continue; [[ $h == *.sample ]] && continue; quarantine_hooks "$1"; return; done; }
+declare -A seen
+repo() { [ -n "${seen[$1|$2]:-}" ] && return; seen[$1|$2]=1; scrub "$1/config"; scrub "$2/config.worktree"; unhook "$1"; }   # $1 = common dir, $2 = git dir
+subs() { # $1 = worktree, rest = git options to reach it: every submodule repo below it, recursively
+  local w=$1 p c; shift
+  while IFS= read -r -d '' p; do
+    rp --git-common-dir --git-dir="$w/$p/.git" || { [ -e "$w/$p/.git" ] && ! norepo --git-dir="$w/$p/.git" &&   # absent, uninitialized or deleted metadata: skip
+      die "submodule $p is here but git cannot read its config ($(giterr --git-dir="$w/$p/.git")); nothing ran"; continue; }
+    c=$out; rp --git-dir --git-dir="$w/$p/.git" || die "cannot resolve the git dir of submodule $p"   # absent or uninitialized submodules were skipped above
+    repo "$c" "$out"; subs "$w/$p" --git-dir="$out" --work-tree="$w/$p"
+  done < <("$REAL" "$@" ls-files -z --stage | sed -z -n 's/^160000 [0-9a-f]* [0-9]\t//p'); }
+
+repo "$common" "$gitdir"   # then every submodule repo: git opens them in-process too (grep/ls-files --recurse-submodules, mv)
+while IFS= read -r -d '' h; do [ -d "${h%/HEAD}/objects" ] && repo "${h%/HEAD}" "${h%/HEAD}"
+done < <([ -d "$common/modules" ] && find "$common/modules" -name objects -prune -o -name HEAD -type f -print0 2>/dev/null)
+rp --show-toplevel "${where[@]}" && [ -n "$out" ] && subs "$out" "${where[@]}"   # ponytail: one index read per call; cache by index mtime if it shows in latency
+
+case ${args[0]:-} in rebase|cherry-pick|revert)   # resumed sequencer state can name commands too
+  [[ " ${args[*]} " == *" --abort "* || " ${args[*]} " == *" --quit "* ]] && run "$@"
+  grep -qsE '^[[:space:]]*(x|exec)([[:space:]]|$)' "$gitdir/rebase-merge/git-rebase-todo" &&
+    die "the in-progress rebase in $gitdir has exec lines in its todo; run 'git rebase --abort'"
+  s=$(cat "$gitdir/rebase-merge/strategy" 2>/dev/null; cfg --file "$gitdir/sequencer/opts" options.strategy 2>/dev/null)
+  while read -r w; do [[ $w =~ $STRATS ]] || die "the in-progress ${args[0]} in $gitdir names a merge strategy that is not built in; run 'git ${args[0]} --abort'"; done <<< "$s";;
+esac
+run "$@"

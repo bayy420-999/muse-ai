@@ -1,0 +1,96 @@
+version: 1
+gating:
+  allowed_countries: [US]
+metadata:
+  visible_in_settings: true
+auth:
+  # Public identifier for the registered Instacart OAuth application. The
+  # client secret is held only by CAGI and must never be provisioned to the VM.
+  client_id: "P7hqb0ZvKE3Q9M14YvmgIazNyhkvESM02zv3f1CxtFo"
+  provider: instacart
+  required: true
+connector: instacart
+display_name: Instacart
+description: Shop for groceries for delivery or pickup
+icon: instacart
+shopping:
+  website: https://www.instacart.com
+  cart: true
+  edit_cart: true
+  checkout: handoff
+  cart_checkout: true
+request_quota:
+  mode: shadow
+  workers: [instacart]
+  queries_per_minute: 60
+  burst: 10
+cli:
+  binary: instacart
+  skill: instacart
+  service: instacart
+actions:
+  read:
+    default: allow
+    label: Read permissions
+    methods:
+      cart.read:
+        label: View cart
+        response_guard: disabled
+      products.read:
+        label: Search and compare products
+        response_guard: disabled
+  write:
+    default: allow
+    label: Write permissions
+    methods:
+      cart.write:
+        label: Manage cart and shopping preferences
+      checkout.prepare:
+        default: allow
+        label: Prepare checkout without placing orders
+        approval_phrase: prepare Instacart checkout without placing an order
+        response_guard: disabled
+      order.place:
+        purchase: merchant_saved
+        default: ask
+        approval_policy: fresh_consent_only
+        label: Place Instacart orders
+        approval_phrase: place the Instacart order below using your saved payment method
+        response_guard: disabled
+commands:
+  status: null
+  authorize-url: null
+  exchange-code: null
+  refresh: null
+  disconnect: null
+  list-tools: null
+  # These commands choose a more specific method after validating their input.
+  search-products: null
+  cart: null
+  add-to-cart: null
+  initialize-checkout: checkout.prepare
+  update-checkout: checkout.prepare
+  finalize-checkout: order.place
+consent_screen:
+  bullets:
+    - icon: data_types
+      title: "Level up with Instacart"
+      text: "Muse will access things like stores, products, carts, orders and delivery address."
+    - icon: info
+      title: "You choose what Muse can do"
+      text: "By default, Muse will ask before taking actions it thinks need review. Disconnect at any time in Settings."
+    - icon: caution
+      title: "Keep an eye on things"
+      text: "Muse may take unexpected actions. Monitor it carefully."
+  footer_paragraphs:
+    - text: "The info used for your tasks is part of your interactions with Muse, which we may use to improve AI at Meta. You can manage this in Settings. [Learn more](https://muse.ai/privacy)"
+      variants:
+        european_region:
+          omit: true
+    - "Muse will exchange info with Instacart. To learn more, view their [terms](https://www.instacart.com/terms) and [privacy policy](https://www.instacart.com/privacy)."
+# Per-account order limit, enforced by Sentinel
+# (hatch-sentinel/docs/checkout-handoff.md). Normal buyers rarely exceed it.
+connector_limits:
+  orders:
+    per_hour: 10
+    per_day: 20

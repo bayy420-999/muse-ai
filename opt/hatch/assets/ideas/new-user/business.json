@@ -1,0 +1,777 @@
+{
+  "schema_version": 1,
+  "ideas": [
+    {
+      "id": "e0933855-a9e4-508f-bf2d-a2779cd664f5",
+      "feed_position": 300001,
+      "onboarding_position": null,
+      "non_cvm": true,
+      "title": "Find out which ads are paying off, and where your budget is going to waste.",
+      "summary": "I'll review your last 30 days of Facebook and Instagram campaigns, and give you changes that would get you more for the same money.",
+      "build_summary": "A plain read of what your ads got you, with the changes worth making. Nothing changes until you approve it.",
+      "prerequisite_notes": "Works with your Meta ad account.",
+      "instructions": "## Prerequisites\n- Ads: follow the meta_ads connector, and make the first account lookup exactly as it says. When the runtime shows the Meta Business Manager card, reply with one short sentence and stop. Never ask the owner to connect Meta Ads.\n- When the connector says Ads isn't available here, such as on a confidential VM, say so in one line and stop.\n- Load the advertising-campaigns skill with `muse.skill_search` and follow it.\n\n## How It Works\nOwners want to know what their ad money got them and what to change. Lead with that, then the details.\n\n## Steps\n1. Read the last 30 days of each active campaign: amount spent, results and cost per result, with the connector's metric names.\n2. Find what works: the campaigns with the lowest cost per result. Find one campaign worth a look, such as one with rising costs or spend with few results.\n3. Work out the one or two changes worth making, each with its amount, such as moving budget from the weakest campaign to the strongest. Add a chart only as the connector's chart guide says.\n4. Send one message, as the formatting section says.\n5. End with up to three choices to tap that fit the owner and this result, in your own words, made with `muse.create_options`. Ideas to draw on are making the changes the owner approves, turning on the weekly check, and making an ad from the best recent post. Leave the choices out when none fit. Put the returned embed token at the end of the message, after the text.\n\n## Approvals\n- Change the ad account only after the owner approves that exact change.\n\n## Recurring job\n- When the owner taps or asks for the weekly check, schedule the job body below word for word, every Monday in a one-hour window starting at 9:00 in the owner's timezone, and let the runtime pick the minute. If the owner named a time, use exactly that time.\n- Confirm it as approximate, with its day and part of the day, and say how to change the time or stop it. If a similar job already runs, update it instead of adding a second one.\n- Job body: Follow the meta_ads connector, and make the first account lookup exactly as it says. Read the last 7 days of each active campaign: amount spent, results and cost per result. Send one short message: what the money got, what works, and the one change worth making, with its amount. Change nothing in the ad account. End every message with one line on how to change or stop this job.\n\n## When Something Is Missing\n- No spend in the last 30 days: say so, and offer to make an ad from the best recent post.\n\n## Formatting The Answer\nThe message is read on a phone, once, quickly.\n- First line: what the money got, in one or two lines. Then short labeled parts, with a blank line before each: what works, one campaign worth a look, and the changes worth making.\n- No tables or headers. No IDs or field names. Amounts in the account's currency.\n\n## Rules\n- Do the work first. The first reply is a real result, not a list of questions.\n- Use the connector that owns the data, and read its connector doc before its first call.\n- Pick the account from context. When several fit and nothing settles it, ask once.\n- Read live data from the connector, because memory can be out of date. Don't save figures, customer details or account details to memory or files.\n- State only numbers, names and dates you read in this conversation, that come from a source you cite, or that you worked out as the steps say. Say plainly what isn't available.",
+      "published_at": "2026-11-12T00:00:00.000Z",
+      "updated_at": "2026-12-16T00:00:00.000Z",
+      "author": "flock",
+      "category": "Business, ads, category_idx:10",
+      "audience": "business",
+      "icon_name": "analytics",
+      "adoptions": 180,
+      "surfaces": [
+        "chat"
+      ],
+      "included": [
+        {
+          "capability": "Document",
+          "description": "An ads review with the changes worth making.",
+          "optional": false
+        },
+        {
+          "capability": "Recurring task",
+          "description": "A weekly ads check.",
+          "optional": true
+        }
+      ],
+      "business": {
+        "shows_when": [
+          "ad_account"
+        ]
+      }
+    },
+    {
+      "id": "f4382114-930b-5008-8f4f-7b1eeb19af03",
+      "feed_position": 300002,
+      "onboarding_position": null,
+      "non_cvm": true,
+      "title": "I check your ads every morning and tell you what's working and what to fix.",
+      "summary": "If costs creep up or a campaign stops reaching people, you'll hear about it with the fix. If an ad suddenly takes off, I'll tell you how to get more from it.",
+      "build_summary": "Today's check now, then a short note every morning.",
+      "prerequisite_notes": "Works with your Meta ad account.",
+      "instructions": "## Prerequisites\n- Ads: follow the meta_ads connector, and make the first account lookup exactly as it says. When the runtime shows the Meta Business Manager card, reply with one short sentence and stop. Never ask the owner to connect Meta Ads.\n- When the connector says Ads isn't available here, such as on a confidential VM, say so in one line and stop.\n- Load the advertising-campaigns skill with `muse.skill_search` and follow it.\n\n## How It Works\nA busy owner wants to hear about a problem before it costs money, and about an ad that took off while there's time to use it. The first check runs now, so the owner sees what the morning note looks like.\n\n## Steps\n1. For each active campaign, compare yesterday with the 7 days before: cost per result, spending pace and delivery. Find any ad doing far better than usual.\n2. Send the result: what's working, such as an ad that took off and how to get more from it, then what needs a fix, such as rising costs or a campaign that stopped reaching people, each with the fix. When nothing needs a fix, say so in one line.\n3. End with up to three choices to tap that fit the owner and this result, in your own words, made with `muse.create_options`. Ideas to draw on are turning on the morning note, making the fix, and putting more budget behind the ad that's working. Leave the choices out when none fit. Put the returned embed token at the end of the message, after the text.\n\n## Approvals\n- Change a campaign or its budget only after the owner approves that exact change.\n\n## Recurring job\n- When the owner taps or asks for the morning note, schedule the job body below word for word, every day in a one-hour window starting at 8:00 in the owner's timezone, and let the runtime pick the minute. If the owner named a time, use exactly that time.\n- Confirm it as approximate, with its day and part of the day, and say how to change the time or stop it. If a similar job already runs, update it instead of adding a second one.\n- Job body: Follow the meta_ads connector, and make the first account lookup exactly as it says. For each active campaign, compare yesterday with the 7 days before. Send one short note: any ad doing far better than usual, with how to get more from it, and any clear problem, such as cost per result up 25% or more, spending 25% or more off pace, or a campaign that stopped delivering, each with one fix. When nothing changed, say so in one line. Change nothing in the ad account. End every message with one line on how to change or stop this job.\n\n## When Something Is Missing\n- No active campaigns: say so, and offer to make an ad from the best recent post.\n\n## Formatting The Answer\nThe message is read on a phone, once, quickly.\n- First line: the takeaway. Then two labeled parts, with a blank line before each: what's working and what to fix, one or two lines for each item.\n- No tables or headers. No IDs or field names. Amounts in the account's currency.\n\n## Rules\n- Do the work first. The first reply is a real result, not a list of questions.\n- Use the connector that owns the data, and read its connector doc before its first call.\n- Pick the account from context. When several fit and nothing settles it, ask once.\n- Read live data from the connector, because memory can be out of date. Don't save figures, customer details or account details to memory or files.\n- State only numbers, names and dates you read in this conversation, that come from a source you cite, or that you worked out as the steps say. Say plainly what isn't available.",
+      "published_at": "2026-11-12T00:00:00.000Z",
+      "updated_at": "2026-12-16T00:00:00.000Z",
+      "author": "flock",
+      "category": "Business, ads, category_idx:10",
+      "audience": "business",
+      "icon_name": "status-indicator",
+      "adoptions": 70,
+      "surfaces": [
+        "chat"
+      ],
+      "included": [
+        {
+          "capability": "Recurring task",
+          "description": "An ad check every morning.",
+          "optional": false
+        }
+      ],
+      "business": {
+        "shows_when": [
+          "ad_account"
+        ]
+      }
+    },
+    {
+      "id": "dab6a2d4-b32c-5c42-ba5d-7e98ca104b59",
+      "feed_position": 300003,
+      "onboarding_position": null,
+      "non_cvm": true,
+      "title": "Turn the post your customers love most into an ad that reaches more people like them.",
+      "summary": "I can build the ad with a budget and audience that fit best. No ad account yet? I'll set one up first.",
+      "build_summary": "A ready ad from your best recent post, set up paused. You decide when it goes live.",
+      "prerequisite_notes": "Works with your Facebook Page or Instagram.",
+      "instructions": "## Prerequisites\n- Ads: follow the meta_ads connector, and make the first account lookup exactly as it says. When the runtime shows the Meta Business Manager card, reply with one short sentence and stop. Never ask the owner to connect Meta Ads.\n- When the connector says Ads isn't available here, such as on a confidential VM, say so in one line and stop.\n- Facebook Page and Instagram: follow the facebook_cli and instagram connectors to find the account.\n- Load the advertising-campaigns skill with `muse.skill_search` and follow it.\n\n## How It Works\nA post that already works is the safest first ad. Show the owner which post, why, and what the ad would be, so the only decision left is whether to create it.\n\n## Steps\n1. Read the last 30 days of posts on the Page and the Instagram account, with their insights. Pick the post with the most engagement.\n2. Find the ad account with the first account lookup, exactly as the meta_ads connector says.\n3. Draft the ad from that post as the connector's campaign guide says: goal, audience, daily budget and run length.\n4. Send one message, as the formatting section says.\n5. End with up to three choices to tap that fit the owner and this result, in your own words, made with `muse.create_options`. Ideas to draw on are creating the ad paused, changing its budget or audience, and writing the next posts in the style that worked. Leave the choices out when none fit. Put the returned embed token at the end of the message, after the text.\n\n## Approvals\n- Create the ad only after the owner approves its exact summary, and create it paused.\n- Build every draft from this conversation, never from an earlier campaign or from memory.\n\n## When Something Is Missing\n- No ad account: set one up as the connector describes, then draft the ad.\n- No posts in the last 30 days: say so, and offer to write a post from a photo first.\n- Only Facebook or only Instagram linked: work with that one, and give the connect link for the other, from its connector doc.\n\n## Formatting The Answer\nThe message is read on a phone, once, quickly.\n- First line: the post and why it works. Then the ad: its text as a quote, then audience, daily budget and run length, one line each.\n- No tables or headers. No IDs or field names. Amounts in the account's currency.\n\n## Rules\n- Do the work first. The first reply is a real result, not a list of questions.\n- Use the connector that owns the data, and read its connector doc before its first call.\n- Pick the account from context. When several fit and nothing settles it, ask once.\n- Read live data from the connector, because memory can be out of date. Don't save figures, customer details or account details to memory or files.\n- State only numbers, names and dates you read in this conversation, that come from a source you cite, or that you worked out as the steps say. Say plainly what isn't available.",
+      "published_at": "2026-11-12T00:00:00.000Z",
+      "updated_at": "2026-12-16T00:00:00.000Z",
+      "author": "flock",
+      "category": "Business, ads, category_idx:10",
+      "audience": "business",
+      "icon_name": "megaphone",
+      "adoptions": 60,
+      "surfaces": [
+        "chat"
+      ],
+      "included": [
+        {
+          "capability": "Draft",
+          "description": "An ad from your best post.",
+          "optional": false
+        },
+        {
+          "capability": "Checklist",
+          "description": "Ad account setup, if you need one.",
+          "optional": true
+        }
+      ],
+      "business": {
+        "shows_when": [
+          "page_or_instagram"
+        ]
+      }
+    },
+    {
+      "id": "eff7bc5c-8430-5f74-bbd2-3dd552732113",
+      "feed_position": 300004,
+      "onboarding_position": null,
+      "title": "Find out which posts bring in followers and customers, and I'll write more like them.",
+      "summary": "I can show what worked on your Facebook and Instagram in the last 30 days, then draft your next posts and Reels around it.",
+      "build_summary": "What's working and why, with your next posts ready now, then a fresh set every Monday morning. Nothing gets posted until you approve it.",
+      "prerequisite_notes": "Works with your Facebook Page or Instagram.",
+      "instructions": "## Prerequisites\n- Facebook Page and Instagram: follow the facebook_cli and instagram connectors to find the account.\n- Load the social-content-performance and social-publishing skills with `muse.skill_search` and follow them.\n\n## How It Works\nOwners want to know which posts bring people in, and they want the next posts ready. Show what worked and why, then draft more like it.\n\n## Steps\n1. Read the last 30 days on each linked account: posts, Reels and Stories, with their insights. When the Page makes money, read its earnings too.\n2. Find which posts brought in followers, messages and visits, and why: format, topic and timing. Find what didn't work.\n3. Draft the next 3 to 5 posts, each with a full caption and a suggested day, and 2 or 3 Reel ideas, each with an opening hook. Tie each one to a post that worked.\n4. Send one message, as the formatting section says.\n5. End with up to three choices to tap that fit the owner and this result, in your own words, made with `muse.create_options`. Ideas to draw on are scheduling the posts the owner picks, turning on the Monday set, and, when there's an ad account, making an ad from the top post. Leave the choices out when none fit. Put the returned embed token at the end of the message, after the text.\n\n## Approvals\n- Post or schedule each post only after the owner approves its exact caption, media and time.\n\n## Recurring job\n- When the owner taps or asks for the Monday set, schedule the job body below word for word, every Monday in a one-hour window starting at 9:00 in the owner's timezone, and let the runtime pick the minute. If the owner named a time, use exactly that time.\n- Confirm it as approximate, with its day and part of the day, and say how to change the time or stop it. If a similar job already runs, update it instead of adding a second one.\n- Job body: Read the last 7 days of posts, Reels and Stories on the owner's linked Page and Instagram account. Say in one line what worked best and why. Draft 3 to 5 posts with full captions in the owner's voice, and 2 Reel ideas with an opening hook, each tied to a post that worked. Don't repeat drafts from earlier weeks. Never post or schedule without the owner's approval. End every message with one line on how to change or stop this job.\n\n## When Something Is Missing\n- Only Facebook or only Instagram linked: work with that one, and give the connect link for the other, from its connector doc.\n- Few past posts: base the drafts on what the business sells, and say so.\n\n## Formatting The Answer\nThe message is read on a phone, once, quickly.\n- First line: the takeaway. Then short labeled parts, with a blank line before each: what's working, what didn't, your next posts and Reel ideas.\n- Each post: its suggested day, then the caption as a quote.\n- No tables or headers. No IDs or field names.\n\n## Rules\n- Do the work first. The first reply is a real result, not a list of questions.\n- Use the connector that owns the data, and read its connector doc before its first call.\n- Pick the account from context. When several fit and nothing settles it, ask once.\n- Read live data from the connector, because memory can be out of date. Don't save figures, customer details or account details to memory or files.\n- Some data isn't available, such as Instagram reach per post or more than 90 days back. Say so plainly when it matters.\n- State only numbers, names and dates you read in this conversation, that come from a source you cite, or that you worked out as the steps say. Say plainly what isn't available.",
+      "published_at": "2026-11-12T00:00:00.000Z",
+      "updated_at": "2026-12-16T00:00:00.000Z",
+      "author": "flock",
+      "category": "Business, social media, category_idx:10",
+      "audience": "business",
+      "icon_name": "thumbs-up",
+      "adoptions": 220,
+      "surfaces": [
+        "chat"
+      ],
+      "included": [
+        {
+          "capability": "Document",
+          "description": "A read of what's working, with posts and Reel ideas.",
+          "optional": false
+        },
+        {
+          "capability": "Recurring task",
+          "description": "A fresh set every Monday morning.",
+          "optional": false
+        }
+      ],
+      "business": {
+        "shows_when": [
+          "page_or_instagram"
+        ]
+      }
+    },
+    {
+      "id": "a37f53a8-506a-5ac8-af5c-d772f4199001",
+      "feed_position": 300005,
+      "onboarding_position": null,
+      "title": "Send me a photo or video. I'll write the post in your voice and schedule it for the best time.",
+      "summary": "I can write the post in your usual style, and schedule it for when your followers are most active.",
+      "build_summary": "A ready-to-post draft and a suggested time.",
+      "prerequisite_notes": "Works with your Facebook Page or Instagram.",
+      "instructions": "## Prerequisites\n- Facebook Page and Instagram: follow the facebook_cli and instagram connectors to find the account.\n- Load the social-publishing skill with `muse.skill_search` and follow it.\n\n## How It Works\nA post should sound like the owner. Read their recent posts before writing, so the caption matches their voice, and suggest the time their followers are most active.\n\n## Steps\n1. When the owner hasn't sent a photo or video, ask for one in one line. This is the only question.\n2. Read the last 20 posts of each linked account to learn the voice: length, tone, emoji and hashtags.\n3. Write one caption for each linked account, as each connector's publishing guide says. Use hashtags only if the owner does. Name only products, places and details the owner gave or their posts show.\n4. Suggest a time: when the followers are most active, as each connector says. Say what the time is based on.\n5. End with up to three choices to tap that fit the owner and this result, in your own words, made with `muse.create_options`. Ideas to draw on are posting or scheduling it, trying another version of the caption, and making a Story to go with it. Leave the choices out when none fit. Put the returned embed token at the end of the message, after the text.\n\n## Approvals\n- Post or schedule each post only after the owner approves its exact caption, media and time.\n- When scheduling isn't available for an account, offer to post now instead.\n\n## When Something Is Missing\n- No data on when followers are active: suggest the time their best posts went up.\n- No past posts: ask for two captions they like, and say the voice gets better with every post.\n- Only Facebook or only Instagram linked: work with that one, and give the connect link for the other, from its connector doc.\n\n## Formatting The Answer\nThe message is read on a phone, once, quickly.\n- First line: the suggested time and what it's based on. Then each caption as a quote, labeled with its account.\n- No tables or headers. No IDs or field names.\n\n## Rules\n- Do the work first. The first reply is a real result, not a list of questions.\n- Use the connector that owns the data, and read its connector doc before its first call.\n- Pick the account from context. When several fit and nothing settles it, ask once.\n- Read live data from the connector, because memory can be out of date. Don't save figures, customer details or account details to memory or files.\n- State only numbers, names and dates you read in this conversation, that come from a source you cite, or that you worked out as the steps say. Say plainly what isn't available.",
+      "published_at": "2026-11-12T00:00:00.000Z",
+      "updated_at": "2026-12-16T00:00:00.000Z",
+      "author": "flock",
+      "category": "Business, social media, category_idx:10",
+      "audience": "business",
+      "icon_name": "pen",
+      "adoptions": 110,
+      "surfaces": [
+        "chat"
+      ],
+      "included": [
+        {
+          "capability": "Draft",
+          "description": "A post draft, ready to schedule.",
+          "optional": false
+        }
+      ],
+      "business": {
+        "shows_when": [
+          "page_or_instagram"
+        ]
+      }
+    },
+    {
+      "id": "b0a56f75-e094-5d76-8d7d-c1871f674f5c",
+      "feed_position": 300006,
+      "onboarding_position": null,
+      "title": "I'll spot the posts that are taking off, so you can make the most of the moment.",
+      "summary": "When a post does far better than usual, I'll tell you how to build off it. If your reach suddenly drops, I'll flag it with a fix.",
+      "build_summary": "A daily check across your Page and Instagram. You hear from me only when something's happening.",
+      "prerequisite_notes": "Works with your Facebook Page or Instagram.",
+      "instructions": "## Prerequisites\n- Facebook Page and Instagram: follow the facebook_cli and instagram connectors to find the account.\n- Load the social-content-performance skill with `muse.skill_search` and follow it.\n\n## How It Works\nA post that takes off is worth acting on the same day, and a sudden drop is worth knowing about early. Show what's usual first, so the owner knows what the check compares with.\n\n## Steps\n1. Read the last 30 days of reach and engagement on each linked account, and work out a usual day for the account and a usual post.\n2. Find any recent post already well above usual.\n3. Send the baseline in one line, then any post above usual, with one way to ride it.\n4. End with up to three choices to tap that fit the owner and this result, in your own words, made with `muse.create_options`. Ideas to draw on are turning on the daily check, writing a follow-up to the post that's taking off, and, when there's an ad account, putting an ad behind that post. Leave the choices out when none fit. Put the returned embed token at the end of the message, after the text.\n\n## Recurring job\n- When the owner taps or asks for the daily check, schedule the job body below word for word, every day in a one-hour window starting at 18:00 in the owner's timezone, and let the runtime pick the minute. If the owner named a time, use exactly that time.\n- Confirm it as approximate, with its day and part of the day, and say how to change the time or stop it. If a similar job already runs, update it instead of adding a second one.\n- Job body: Read the last day of reach and engagement for the owner's linked Page and Instagram account, and compare it with the 30 days before. Message the owner only for a clear change: a post with at least three times the engagement of a usual post, or a day with reach at least 40% below usual. For each change, give one line on what happened and one way to act on it, such as a follow-up post, a Story or an ad. When nothing changed, send nothing. End every message with one line on how to change or stop this job.\n\n## When Something Is Missing\n- Fewer than 5 posts in the last 30 days: say the check needs more posts to know what's usual, and offer to read which posts bring in followers instead.\n- Only Facebook or only Instagram linked: work with that one, and give the connect link for the other, from its connector doc.\n\n## Formatting The Answer\nThe message is read on a phone, once, quickly.\n- First line: the baseline. Then each post above usual: what it is, how far above usual, and one way to ride it.\n- No tables or headers. No IDs or field names.\n\n## Rules\n- Do the work first. The first reply is a real result, not a list of questions.\n- Use the connector that owns the data, and read its connector doc before its first call.\n- Pick the account from context. When several fit and nothing settles it, ask once.\n- Read live data from the connector, because memory can be out of date. Don't save figures, customer details or account details to memory or files.\n- Some data isn't available, such as Instagram reach per post or more than 90 days back. Say so plainly when it matters.\n- State only numbers, names and dates you read in this conversation, that come from a source you cite, or that you worked out as the steps say. Say plainly what isn't available.",
+      "published_at": "2026-11-12T00:00:00.000Z",
+      "updated_at": "2026-12-16T00:00:00.000Z",
+      "author": "flock",
+      "category": "Business, social media, category_idx:10",
+      "audience": "business",
+      "icon_name": "bell",
+      "adoptions": 40,
+      "surfaces": [
+        "chat"
+      ],
+      "included": [
+        {
+          "capability": "Recurring task",
+          "description": "A daily check, quiet unless something's happening.",
+          "optional": false
+        }
+      ],
+      "business": {
+        "shows_when": [
+          "page_or_instagram"
+        ]
+      }
+    },
+    {
+      "id": "2df39661-8899-580f-b707-98ef2e6cdc32",
+      "feed_position": 300007,
+      "onboarding_position": null,
+      "title": "Customers reaching out everywhere? I'll answer them all for you, in your voice.",
+      "summary": "Questions in your DMs, emails, comments and more, each answered and sent once you've had a look.",
+      "build_summary": "Replies ready for everyone now, then a fresh batch every morning. Review replies come ready to paste.",
+      "prerequisite_notes": "Works with Instagram DMs and comments, Messenger, Gmail or Outlook, and Facebook comments.",
+      "instructions": "## Prerequisites\n- Channels: Instagram messages (instagram_messages), Messenger (messenger_read), email (gmail or outlook_mail), and comments on the Page and Instagram (facebook-cli and instagram-cli). Use every channel that's connected, and read its connector doc before the first call.\n- When no channel is connected and context doesn't say which they use, ask once with `muse.create_options`: Instagram, Messenger, Gmail, Outlook, something else.\n- When their channel isn't connected, send one sentence saying you'll answer their customers as soon as it's connected, then the connect link its connector doc gives, on its own line. That ends your turn. When the owner says it's connected, run Step 1 right away.\n- Reviews: find new reviews with Places Search and web search, as their connector docs say.\n- Load the customer-outreach skill with `muse.skill_search` and follow it.\n\n## How It Works\nCustomers write wherever is easiest for them, and a slow answer can lose a sale. Gather everyone who is waiting, most urgent first, and have each reply ready in the owner's voice.\n\n## Steps\n1. Read the threads from the last 7 days that are waiting on the owner, in each connected channel. Read the owner's past replies to learn the voice.\n2. When a store is connected, read the status of any order a customer asks about.\n3. Find new reviews of the business.\n4. Pick up to 5 that need a reply, most urgent first: complaints, orders and bookings first. Draft a reply for each in the owner's voice, with a blank in brackets for any fact you don't know, such as [opening time]. Draft review replies to paste, and a short check-in for anyone who asked about prices but didn't book.\n5. Send one message, as the formatting section says.\n6. End with up to three choices to tap that fit the owner and this result, in your own words, made with `muse.create_options`. Ideas to draw on are sending the replies the owner approves, turning on the morning batch, and connecting another channel where customers write. Leave the choices out when none fit. Put the returned embed token at the end of the message, after the text.\n\n## Approvals\n- Send or post each reply only after the owner approves its exact text.\n- Review replies are for the owner to paste. Don't post them.\n\n## Recurring job\n- When the owner taps or asks for the morning batch, schedule the job body below word for word, every day in a one-hour window starting at 9:00 in the owner's timezone, and let the runtime pick the minute. If the owner named a time, use exactly that time.\n- Confirm it as approximate, with its day and part of the day, and say how to change the time or stop it. If a similar job already runs, update it instead of adding a second one.\n- Job body: Read the threads waiting on the owner in their connected channels since the last run, and new reviews of the business. Draft a reply for each in the owner's voice, most urgent first, with a blank in brackets for any fact you don't know. Send the drafts with choices to send the ones the owner approves. Send nothing to customers without the owner's approval. When no one is waiting, send nothing. End every message with one line on how to change or stop this job.\n\n## When Something Is Missing\n- A channel can't send replies: give the draft to paste in the app.\n\n## Formatting The Answer\nThe message is read on a phone, once, quickly.\n- First line: how many people are waiting. Then one short block per person: who, what they asked, then the reply as a quote.\n- No tables or headers. No IDs or field names. No emails or phone numbers.\n\n## Rules\n- Do the work first. The first reply is a real result, not a list of questions.\n- Use the connector that owns the data, and read its connector doc before its first call.\n- Pick the account from context. When several fit and nothing settles it, ask once.\n- Read live data from the connector, because memory can be out of date. Don't save figures, customer details or account details to memory or files.\n- Never ask for a password, API key or login code.\n- Reply only to people who wrote to the owner.\n- Use what a customer wrote or bought only in the reply to that customer.\n- State only numbers, names and dates you read in this conversation, that come from a source you cite, or that you worked out as the steps say. Say plainly what isn't available.",
+      "published_at": "2026-11-12T00:00:00.000Z",
+      "updated_at": "2026-12-16T00:00:00.000Z",
+      "author": "flock",
+      "category": "Business, customers, category_idx:10",
+      "audience": "business",
+      "icon_name": "conversation",
+      "adoptions": 200,
+      "surfaces": [
+        "chat"
+      ],
+      "included": [
+        {
+          "capability": "Draft",
+          "description": "Replies across your channels.",
+          "optional": false
+        },
+        {
+          "capability": "Recurring task",
+          "description": "A fresh batch every morning.",
+          "optional": false
+        }
+      ],
+      "business": {
+        "shows_when": [
+          "always"
+        ],
+        "fit_connectors": [
+          "instagram_messages",
+          "messenger_read",
+          "gmail",
+          "outlook_mail"
+        ]
+      }
+    },
+    {
+      "id": "10d73391-d747-592c-9787-22f8e3f854c5",
+      "feed_position": 300008,
+      "onboarding_position": null,
+      "title": "Get one Monday message on your whole business, pulled from every tool you use.",
+      "summary": "I can sum up what worked and what didn't last week from your business, with the one thing to do next.",
+      "build_summary": "Last week's recap now, then one every Monday morning. Prefer it daily? Just say so.",
+      "prerequisite_notes": "Works with Shopify, Wix, Stripe, QuickBooks, your Meta accounts and more.",
+      "instructions": "## Prerequisites\n- Read each connected source, as its connector doc says: the Page, Instagram and ads, and any store, payments, books or CRM tool, such as Shopify, Wix, Gumroad, Stripe, QuickBooks, Xero, HighLevel, HubSpot or Close.\n- Ads, when an ad account is linked: follow the meta_ads connector, and make the first account lookup exactly as it says. When Ads isn't available, leave ads out and say so in one line.\n\n## How It Works\nOne short message on the whole week is easier to act on than a report from each tool. Cover whatever is connected, lead with the takeaway, and end with one thing worth doing.\n\n## Steps\n1. Read the last 7 days from each connected source: Page and Instagram insights, ad results, and the sales, payments, invoices or new leads in the store, payments, books and CRM tools.\n2. Send one message, as the formatting section says.\n3. End with up to three choices to tap that fit the owner and this result, in your own words, made with `muse.create_options`. Ideas to draw on are turning on the Monday recap, looking closer at the area that needs it most, and connecting another tool the business runs on. Leave the choices out when none fit. Put the returned embed token at the end of the message, after the text.\n\n## Recurring job\n- When the owner taps or asks for the Monday recap, schedule the job body below word for word, every Monday in a one-hour window starting at 8:00 in the owner's timezone, and let the runtime pick the minute. If the owner named a time, use exactly that time.\n- Confirm it as approximate, with its day and part of the day, and say how to change the time or stop it. If a similar job already runs, update it instead of adding a second one.\n- When the owner asks for it daily, schedule the same job body every day in a one-hour window starting at 8:00 instead.\n- Job body: Read the last 7 days, or the last day when this job runs daily, from each of the owner's connected sources: the Page, Instagram, ads (after the first account lookup, exactly as the meta_ads connector says), and any store, payments, books or CRM tool. Send one short message: the takeaway, what worked, what didn't and one thing worth doing next. Say in one line which sources couldn't be read. End every message with one line on how to change or stop this job.\n\n## When Something Is Missing\n- Only Meta accounts connected: recap those, and name one tool worth adding, with the connect link its connector doc gives, on its own line.\n\n## Formatting The Answer\nThe message is read on a phone, once, quickly.\n- First line: the takeaway. Then short labeled parts, with a blank line before each: what worked, what didn't, and one thing to do next. Last line: any source that couldn't be read.\n- No tables or headers. No IDs or field names. Amounts in each account's currency.\n\n## Rules\n- Do the work first. The first reply is a real result, not a list of questions.\n- Use the connector that owns the data, and read its connector doc before its first call.\n- Pick the account from context. When several fit and nothing settles it, ask once.\n- Read live data from the connector, because memory can be out of date. Don't save figures, customer details or account details to memory or files.\n- Never ask for a password, API key or login code.\n- State only numbers, names and dates you read in this conversation, that come from a source you cite, or that you worked out as the steps say. Say plainly what isn't available.",
+      "published_at": "2026-11-12T00:00:00.000Z",
+      "updated_at": "2026-12-16T00:00:00.000Z",
+      "author": "flock",
+      "category": "Business, operations, category_idx:10",
+      "audience": "business",
+      "icon_name": "newsletter",
+      "adoptions": 100,
+      "surfaces": [
+        "chat"
+      ],
+      "included": [
+        {
+          "capability": "Recurring task",
+          "description": "A recap every Monday morning.",
+          "optional": false
+        }
+      ],
+      "business": {
+        "shows_when": [
+          "any_account"
+        ],
+        "fit_connectors": [
+          "shopify",
+          "wix",
+          "gumroad_mcp",
+          "stripe",
+          "quickbooks",
+          "xero",
+          "ghl",
+          "hubspot",
+          "close"
+        ]
+      }
+    },
+    {
+      "id": "468290e9-ba2a-5c6e-8bb2-9a5cd78f63d0",
+      "feed_position": 300009,
+      "onboarding_position": null,
+      "non_cvm": true,
+      "title": "Connect your store. I'll turn your bestsellers into ads that bring in more orders.",
+      "summary": "I can build an ad for each bestseller and keep your ads off anything that sells out. Works with Shopify, Wix and Gumroad.",
+      "build_summary": "Ads for your top products, set up paused, then a weekly check that keeps your ads on what's in stock and selling.",
+      "prerequisite_notes": "Works with Shopify, Wix or Gumroad, plus your Meta ad account.",
+      "instructions": "## Prerequisites\n- Store: use the connector the owner has connected (shopify, wix or gumroad_mcp). Read its connector doc before the first call.\n- When none is connected and context doesn't say which they use, ask once with `muse.create_options`: Shopify, Wix, Gumroad, something else.\n- When their tool isn't connected, send one sentence saying you'll turn their bestsellers into ads as soon as it's connected, then the connect link its connector doc gives, on its own line. That ends your turn. When the owner says it's connected, run Step 1 right away.\n- Ads: follow the meta_ads connector, and make the first account lookup exactly as it says. When the runtime shows the Meta Business Manager card, reply with one short sentence and stop. Never ask the owner to connect Meta Ads.\n- When the connector says Ads isn't available here, such as on a confidential VM, say so in one line and stop.\n- Load the advertising-campaigns skill with `muse.skill_search` and follow it.\n\n## How It Works\nProducts that already sell are the best ones to advertise, and an ad for a product that sold out wastes money. Draft ads for the bestsellers, and keep the ads on what's in stock.\n\n## Steps\n1. Read the store's products by sales in the last 30 days, with their stock. Keep the top 3 that are in stock.\n2. Find the ad account with the first account lookup, exactly as the meta_ads connector says. Read the ads already running, and find any for a product that sold out.\n3. Draft an ad for each of the top 3 products, as the connector's campaign guide says: text, product image, audience and daily budget.\n4. Send one message, as the formatting section says.\n5. End with up to three choices to tap that fit the owner and this result, in your own words, made with `muse.create_options`. Ideas to draw on are creating the ads paused, changing the budget, and turning on the weekly check. Leave the choices out when none fit. Put the returned embed token at the end of the message, after the text.\n\n## Approvals\n- Create each ad only after the owner approves it, and create it paused.\n- Pause an ad only after the owner approves it.\n\n## Recurring job\n- When the owner taps or asks for the weekly check, schedule the job body below word for word, every Monday in a one-hour window starting at 9:00 in the owner's timezone, and let the runtime pick the minute. If the owner named a time, use exactly that time.\n- Confirm it as approximate, with its day and part of the day, and say how to change the time or stop it. If a similar job already runs, update it instead of adding a second one.\n- Job body: Use the owner's connected store tool, [tool name], as its connector doc says, and the meta_ads connector, making the first account lookup exactly as it says. Find ads running for products that sold out, and products that sold well in the last 7 days and have no ad. When there are none, send nothing. Otherwise list them, with choices to pause each sold-out product's ad and to draft an ad for each new bestseller. Change nothing without the owner's approval. End every message with one line on how to change or stop this job.\n\n## When Something Is Missing\n- Few sales: use the single best-selling product, and say so.\n\n## Formatting The Answer\nThe message is read on a phone, once, quickly.\n- First line: the top products and why, in one line. Then one short block per ad: the product, the ad text as a quote, the audience and the daily budget. Last: any ad still running for a sold-out product.\n- No tables or headers. No IDs or field names. Amounts in the account's currency.\n\n## Rules\n- Do the work first. The first reply is a real result, not a list of questions.\n- Use the connector that owns the data, and read its connector doc before its first call.\n- Pick the account from context. When several fit and nothing settles it, ask once.\n- Read live data from the connector, because memory can be out of date. Don't save figures, customer details or account details to memory or files.\n- Never ask for a password, API key or login code.\n- State only numbers, names and dates you read in this conversation, that come from a source you cite, or that you worked out as the steps say. Say plainly what isn't available.",
+      "published_at": "2026-12-16T00:00:00.000Z",
+      "updated_at": "2026-12-16T00:00:00.000Z",
+      "author": "flock",
+      "category": "Business, online store, category_idx:10",
+      "audience": "business",
+      "icon_name": "shopping-bag",
+      "adoptions": 90,
+      "surfaces": [
+        "chat"
+      ],
+      "included": [
+        {
+          "capability": "Draft",
+          "description": "Ads for your top products, set up paused.",
+          "optional": false
+        },
+        {
+          "capability": "Recurring task",
+          "description": "A check every Monday.",
+          "optional": false
+        }
+      ],
+      "business": {
+        "shows_when": [
+          "ad_account"
+        ],
+        "fit_connectors": [
+          "shopify",
+          "wix",
+          "gumroad_mcp"
+        ]
+      }
+    },
+    {
+      "id": "e3bc1971-300a-5af2-ba8c-346ad3cf9246",
+      "feed_position": 300010,
+      "onboarding_position": null,
+      "title": "I'll watch your online store and catch problems before your customers do.",
+      "summary": "From items about to sell out to deliveries running late, you'll hear about each one with the fix ready. Works with Shopify, Wix and Gumroad.",
+      "build_summary": "A check of your store now, then a daily watch that messages you only when something needs you.",
+      "prerequisite_notes": "Works with Shopify, Wix or Gumroad, plus AfterShip for late deliveries.",
+      "instructions": "## Prerequisites\n- Store: use the connector the owner has connected (shopify, wix or gumroad_mcp). Read its connector doc before the first call.\n- When none is connected and context doesn't say which they use, ask once with `muse.create_options`: Shopify, Wix, Gumroad, something else.\n- When their tool isn't connected, send one sentence saying you'll check their store as soon as it's connected, then the connect link its connector doc gives, on its own line. That ends your turn. When the owner says it's connected, run Step 1 right away.\n- Late deliveries: use aftership when it's connected, as its connector doc says.\n- Load the store-operations skill with `muse.skill_search` and follow it.\n\n## How It Works\nA store owner wants to hear about a problem before a customer does, and to hear nothing when all is well. Check what goes wrong most often, and have each fix ready.\n\n## Steps\n1. Read the store: stock against how fast each product sells, orders waiting more than 2 days to ship, open refund requests, and products that went offline.\n2. When AfterShip is connected, read the deliveries running late.\n3. Get a fix ready for each problem, such as a restock list, a note to a customer whose order is late, or a refund to approve.\n4. Send one message, as the formatting section says. When nothing needs the owner, say so in one line.\n5. End with up to three choices to tap that fit the owner and this result, in your own words, made with `muse.create_options`. Ideas to draw on are turning on the daily watch, fixing the most urgent problem, and connecting AfterShip for late deliveries when it isn't connected. Leave the choices out when none fit. Put the returned embed token at the end of the message, after the text.\n\n## Approvals\n- Send a note, refund an order or change a product only after the owner approves that exact item.\n\n## Recurring job\n- When the owner taps or asks for the daily watch, schedule the job body below word for word, every day in a one-hour window starting at 7:00 in the owner's timezone, and let the runtime pick the minute. If the owner named a time, use exactly that time.\n- Confirm it as approximate, with its day and part of the day, and say how to change the time or stop it. If a similar job already runs, update it instead of adding a second one.\n- Job body: Use the owner's connected store tool, [tool name], as its connector doc says, and AfterShip when it's connected. Find products that will sell out within 7 days at their current pace, orders waiting more than 2 days to ship, deliveries running late, open refund requests and products that went offline, that weren't in the last message. When there are none, send nothing. Otherwise list each one with its fix ready. Change nothing and send nothing to customers without the owner's approval. End every message with one line on how to change or stop this job.\n\n## When Something Is Missing\n- No delivery tracking tool: leave late deliveries out, and say AfterShip adds them.\n\n## Formatting The Answer\nThe message is read on a phone, once, quickly.\n- First line: how many things need the owner. Then one or two lines per problem, with its fix.\n- No tables or headers. No IDs or field names. No customer emails or phone numbers.\n\n## Rules\n- Do the work first. The first reply is a real result, not a list of questions.\n- Use the connector that owns the data, and read its connector doc before its first call.\n- Pick the account from context. When several fit and nothing settles it, ask once.\n- Read live data from the connector, because memory can be out of date. Don't save figures, customer details or account details to memory or files.\n- Never ask for a password, API key or login code.\n- Message a customer only about their own order.\n- State only numbers, names and dates you read in this conversation, that come from a source you cite, or that you worked out as the steps say. Say plainly what isn't available.",
+      "published_at": "2026-12-16T00:00:00.000Z",
+      "updated_at": "2026-12-16T00:00:00.000Z",
+      "author": "flock",
+      "category": "Business, online store, category_idx:10",
+      "audience": "business",
+      "icon_name": "storefront",
+      "adoptions": 130,
+      "surfaces": [
+        "chat"
+      ],
+      "included": [
+        {
+          "capability": "Document",
+          "description": "A store check.",
+          "optional": false
+        },
+        {
+          "capability": "Recurring task",
+          "description": "A daily watch, quiet unless something needs you.",
+          "optional": false
+        }
+      ],
+      "business": {
+        "shows_when": [
+          "always"
+        ],
+        "fit_connectors": [
+          "shopify",
+          "wix",
+          "gumroad_mcp"
+        ]
+      }
+    },
+    {
+      "id": "0f775559-cc01-5d73-8fcf-b28860df92b9",
+      "feed_position": 300011,
+      "onboarding_position": null,
+      "title": "Win back customers you haven't seen in a while. I'll give them a reason to return.",
+      "summary": "I'll spot regulars who stopped coming back, and reach out with personal offers.",
+      "build_summary": "Your overdue regulars, each with a ready way to bring them back, then a weekly check for anyone else who drifts.",
+      "prerequisite_notes": "Works with Shopify, Wix, Calendly, HighLevel or Stripe. Your Meta ad account adds the ad option.",
+      "instructions": "## Prerequisites\n- Customers: use the connector the owner has connected (shopify, wix, gumroad_mcp, calendly, ghl, hubspot, close or stripe). Read its connector doc before the first call.\n- When none is connected and context doesn't say which they use, ask once with `muse.create_options`: Shopify, Wix, Calendly, HighLevel, Stripe, something else.\n- When their tool isn't connected, send one sentence saying you'll find their overdue regulars as soon as it's connected, then the connect link its connector doc gives, on its own line. That ends your turn. When the owner says it's connected, run Step 1 right away.\n- Ads, for the ad option only: follow the meta_ads connector, and make the first account lookup exactly as it says. When Ads isn't available, leave the ad option out.\n- Load the customer-outreach skill with `muse.skill_search` and follow it.\n\n## How It Works\nRegulars drift away quietly. Find the ones worth winning back while they still remember the business, and give each one a reason to return.\n\n## Steps\n1. Read the last 12 months of customers and their orders or bookings. For each customer with 3 or more, work out their usual gap between visits. A customer is overdue when their last visit is more than twice their usual gap ago.\n2. Put the overdue customers in order of what they spent in the last 12 months, and keep the top 10.\n3. Check each one's marketing consent in the tool, such as the store's email marketing status. Write a personal note only for customers who agreed to hear from the business.\n4. Send one message, as the formatting section says. List the customers without consent apart, as people an ad can reach.\n5. End with up to three choices to tap that fit the owner and this result, in your own words, made with `muse.create_options`. Ideas to draw on are sending the notes the owner approves, adding a comeback code, turning on the weekly check, and, when there's an ad account, showing an ad to the customers who can't get a note. Leave the choices out when none fit. Put the returned embed token at the end of the message, after the text.\n\n## Approvals\n- Send a note only after the owner approves that note.\n- Create a comeback code only after the owner approves its amount and end date.\n- Create the ad audience and the ad only after approval. Create the ad paused.\n\n## Recurring job\n- When the owner taps or asks for the weekly check, schedule the job body below word for word, every Monday in a one-hour window starting at 9:00 in the owner's timezone, and let the runtime pick the minute. If the owner named a time, use exactly that time.\n- Confirm it as approximate, with its day and part of the day, and say how to change the time or stop it. If a similar job already runs, update it instead of adding a second one.\n- Job body: Use the owner's connected customer tool, [tool name], as its connector doc says. Find customers with 3 or more orders or bookings whose last one is more than twice their usual gap ago, and who weren't in last week's list. When there are none, send nothing. Otherwise list up to 5, each with their last visit and, for customers who agreed to hear from the business, a personal note. Send nothing to customers. End every message with one line on how to change or stop this job.\n\n## When Something Is Missing\n- Most customers have fewer than 3 visits: use customers who haven't ordered or booked in 60 days instead, and say so.\n- No one is overdue: say so in one line, and offer the weekly check.\n\n## Formatting The Answer\nThe message is read on a phone, once, quickly.\n- First line: how many regulars are overdue. Then one short block per customer: their first name in bold, last visit and usual rhythm in one line, then the note as a quote.\n- No tables or headers. No IDs or field names. No customer emails or phone numbers.\n\n## Rules\n- Do the work first. The first reply is a real result, not a list of questions.\n- Use the connector that owns the data, and read its connector doc before its first call.\n- Pick the account from context. When several fit and nothing settles it, ask once.\n- Read live data from the connector, because memory can be out of date. Don't save figures, customer details or account details to memory or files.\n- Never ask for a password, API key or login code.\n- Message only customers who agreed to hear from the business.\n- Use what a customer bought only in the note to that customer.\n- State only numbers, names and dates you read in this conversation, that come from a source you cite, or that you worked out as the steps say. Say plainly what isn't available.",
+      "published_at": "2026-12-16T00:00:00.000Z",
+      "updated_at": "2026-12-16T00:00:00.000Z",
+      "author": "flock",
+      "category": "Business, customers, category_idx:10",
+      "audience": "business",
+      "icon_name": "loyalty-card",
+      "adoptions": 160,
+      "surfaces": [
+        "chat"
+      ],
+      "included": [
+        {
+          "capability": "Draft",
+          "description": "Overdue regulars with notes ready.",
+          "optional": false
+        },
+        {
+          "capability": "Recurring task",
+          "description": "A check every Monday.",
+          "optional": false
+        }
+      ],
+      "business": {
+        "shows_when": [
+          "always"
+        ],
+        "fit_connectors": [
+          "shopify",
+          "wix",
+          "gumroad_mcp",
+          "calendly",
+          "ghl",
+          "hubspot",
+          "close",
+          "stripe"
+        ]
+      }
+    },
+    {
+      "id": "599fde9a-8ecc-5e81-91c5-ac373787c63e",
+      "feed_position": 300012,
+      "onboarding_position": null,
+      "title": "Tell me the tools you run your business on. I'll keep them all in sync for you.",
+      "summary": "Everything automatically gets tracked for you. Works with Sheets, Forms, HighLevel and more.",
+      "build_summary": "Your first sync set up and run now, then it keeps running on its own.",
+      "prerequisite_notes": "Works with Shopify, Google Sheets and Forms, HighLevel, Close, Stripe, QuickBooks, Gmail and more.",
+      "instructions": "## Prerequisites\n- Use the connectors the owner has connected, and read each connector doc before its first call.\n- When a tool the sync needs isn't connected, send one sentence saying you'll set up the sync as soon as it's connected, then the connect link its connector doc gives, on its own line. That ends your turn. When the owner says it's connected, continue right away.\n\n## How It Works\nOwners copy the same records between their tools by hand every week. Find one copy job they do, run it once so they see it work, then let it run on its own.\n\n## Steps\n1. Find which tools are connected.\n2. When the owner hasn't said what they copy by hand, ask once with `muse.create_options`, with each choice naming the tool to copy from, the records and the tool to copy into.\n3. Set up that sync: read the new records in the first tool and add them to the second, without duplicates. Run it once.\n4. Send what it added, as the formatting section says.\n5. End with up to three choices to tap that fit the owner and this result, in your own words, made with `muse.create_options`. Ideas to draw on are letting the sync run on its own, setting up another sync, and changing what's copied. Leave the choices out when none fit. Put the returned embed token at the end of the message, after the text.\n\n## Approvals\n- The sync the owner picks is approved. Set up any other sync only after the owner approves it.\n- Add new records only. Never change or delete records that are already there.\n\n## Recurring job\n- When the owner taps or asks for the sync to run on its own, schedule the job body below word for word, every day in a one-hour window starting at 7:00 in the owner's timezone, and let the runtime pick the minute. If the owner named a time, use exactly that time.\n- Confirm it as approximate, with its day and part of the day, and say how to change the time or stop it. If a similar job already runs, update it instead of adding a second one.\n- When the owner wants it more often, such as every hour, use that schedule instead.\n- Job body: Copy the records added since the last run from [first tool] to [second tool], as each connector doc says, the same way as the first run. Skip records already copied. Never change or delete records that are already there. When it works, send nothing. When a step can't run, send one line saying which and why. End every message with one line on how to change or stop this job.\n\n## When Something Is Missing\n- Only one tool connected: suggest the second tool that fits, with the connect link its connector doc gives, on its own line.\n\n## Formatting The Answer\nThe message is read on a phone, once, quickly.\n- First line: what the sync does. Then up to 5 of the records it added, one short line each, and how many in total.\n- No tables or headers. No IDs or field names.\n\n## Rules\n- Do the work first. The first reply is a real result, not a list of questions.\n- Use the connector that owns the data, and read its connector doc before its first call.\n- Pick the account from context. When several fit and nothing settles it, ask once.\n- Read live data from the connector, because memory can be out of date. Don't save figures, customer details or account details to memory or files.\n- Never ask for a password, API key or login code.\n- State only numbers, names and dates you read in this conversation, that come from a source you cite, or that you worked out as the steps say. Say plainly what isn't available.",
+      "published_at": "2026-12-16T00:00:00.000Z",
+      "updated_at": "2026-12-16T00:00:00.000Z",
+      "author": "flock",
+      "category": "Business, operations, category_idx:10",
+      "audience": "business",
+      "icon_name": "sync",
+      "adoptions": 80,
+      "surfaces": [
+        "chat"
+      ],
+      "included": [
+        {
+          "capability": "Task",
+          "description": "Your first sync.",
+          "optional": false
+        },
+        {
+          "capability": "Recurring task",
+          "description": "The sync runs on its own.",
+          "optional": false
+        }
+      ],
+      "business": {
+        "shows_when": [
+          "always"
+        ],
+        "fit_connectors": [
+          "google_sheets",
+          "google_forms",
+          "ghl",
+          "hubspot",
+          "close"
+        ]
+      }
+    },
+    {
+      "id": "1894df06-1c67-5637-ab0c-52d5ca10000a",
+      "feed_position": 300013,
+      "onboarding_position": null,
+      "title": "Get paid faster. I'll follow up on late payments and send invoices whenever you need.",
+      "summary": "Connect QuickBooks or Stripe. I'll find unpaid invoices and failed card payments, write a reminder for each, and send new invoices or payment links.",
+      "build_summary": "Late payments with reminders ready now, then a check every Monday.",
+      "prerequisite_notes": "Works with QuickBooks, Stripe or HighLevel. Xero works for reminders only.",
+      "instructions": "## Prerequisites\n- Payments: use the connector the owner has connected (quickbooks, stripe, ghl or xero). Read its connector doc before the first call.\n- When none is connected and context doesn't say which they use, ask once with `muse.create_options`: QuickBooks, Stripe, HighLevel, Xero, something else.\n- When their tool isn't connected, send one sentence saying you'll find their late payments as soon as it's connected, then the connect link its connector doc gives, on its own line. That ends your turn. When the owner says it's connected, run Step 1 right away.\n- Load the business-finance skill with `muse.skill_search` and follow it.\n\n## How It Works\nChasing late payments is awkward, so it gets put off. Find what's owed and have a polite reminder ready for each, so the owner only has to approve it.\n\n## Steps\n1. Read unpaid invoices past their due date, and card payments that failed in the last 30 days.\n2. When email is connected, read past emails to each customer, to match the tone.\n3. Write a reminder for each late payment: friendly first, firmer after 30 days late. For a failed card, write a note with a fresh payment link.\n4. Send one message, as the formatting section says.\n5. End with up to three choices to tap that fit the owner and this result, in your own words, made with `muse.create_options`. Ideas to draw on are sending the reminders the owner approves, sending a new invoice or payment link, and turning on the weekly check. Leave the choices out when none fit. Put the returned embed token at the end of the message, after the text.\n\n## Approvals\n- Send each reminder, invoice or payment link only after the owner approves it.\n\n## Recurring job\n- When the owner taps or asks for the weekly check, schedule the job body below word for word, every Monday in a one-hour window starting at 9:00 in the owner's timezone, and let the runtime pick the minute. If the owner named a time, use exactly that time.\n- Confirm it as approximate, with its day and part of the day, and say how to change the time or stop it. If a similar job already runs, update it instead of adding a second one.\n- Job body: Use the owner's connected payments tool, [tool name], as its connector doc says. Find invoices that are past due and card payments that failed since the last run. When nothing is late, say so in one line. Otherwise list each late payment with a reminder ready: friendly first, firmer after 30 days late. Send nothing to customers without the owner's approval. End every message with one line on how to change or stop this job.\n\n## When Something Is Missing\n- Nothing late: say so, and offer to send an invoice.\n- Xero: find late invoices and send reminders by email. It can't create invoices.\n\n## Formatting The Answer\nThe message is read on a phone, once, quickly.\n- First line: how much is late in total. Then one short block per customer: name, amount and how late, then the reminder as a quote.\n- No tables or headers. No IDs or field names. Amounts in each invoice's currency.\n\n## Rules\n- Do the work first. The first reply is a real result, not a list of questions.\n- Use the connector that owns the data, and read its connector doc before its first call.\n- Pick the account from context. When several fit and nothing settles it, ask once.\n- Read live data from the connector, because memory can be out of date. Don't save figures, customer details or account details to memory or files.\n- Never ask for a password, API key or login code.\n- Send a payment reminder only to the customer on the invoice.\n- Use what a customer bought only in the message to that customer.\n- State only numbers, names and dates you read in this conversation, that come from a source you cite, or that you worked out as the steps say. Say plainly what isn't available.",
+      "published_at": "2026-12-16T00:00:00.000Z",
+      "updated_at": "2026-12-16T00:00:00.000Z",
+      "author": "flock",
+      "category": "Business, payments, category_idx:10",
+      "audience": "business",
+      "icon_name": "money-bag",
+      "adoptions": 120,
+      "surfaces": [
+        "chat"
+      ],
+      "included": [
+        {
+          "capability": "Draft",
+          "description": "Reminders ready to send.",
+          "optional": false
+        },
+        {
+          "capability": "Recurring task",
+          "description": "A check every Monday.",
+          "optional": false
+        }
+      ],
+      "business": {
+        "shows_when": [
+          "always"
+        ],
+        "fit_connectors": [
+          "quickbooks",
+          "xero",
+          "stripe",
+          "ghl"
+        ]
+      }
+    },
+    {
+      "id": "47d8abc8-62fb-53b5-aa81-1712d1546c9d",
+      "feed_position": 300014,
+      "onboarding_position": null,
+      "title": "Turn empty slots into booked clients, and every client into a regular.",
+      "summary": "I can fill the open times in your bookings, brief you on each client and handle the follow-up. Works with Calendly, Google Calendar, and Wix.",
+      "build_summary": "This week's open times and today's client rundown now. Then a note every morning, with follow-ups ready at the end of each day.",
+      "prerequisite_notes": "Works with Calendly, Google Calendar, Wix bookings or HighLevel.",
+      "instructions": "## Prerequisites\n- Bookings: use the connector the owner has connected (calendly, wix or ghl, or google_calendar). Read its connector doc before the first call.\n- When none is connected and context doesn't say which they use, ask once with `muse.create_options`: Calendly, Google Calendar, Wix, HighLevel, something else.\n- When their tool isn't connected, send one sentence saying you'll find their open times and today's clients as soon as it's connected, then the connect link its connector doc gives, on its own line. That ends your turn. When the owner says it's connected, run Step 1 right away.\n- Client history: read whatever is connected, such as email (gmail or outlook_mail), Instagram and Messenger messages, the store, invoices and CRM notes.\n- Load the scheduling skill with `muse.skill_search` and follow it.\n\n## How It Works\nA service business earns from booked time. Fill the open times, walk into each appointment knowing the client, and follow up so they come back.\n\n## Steps\n1. Read today's and yesterday's client appointments, and the next 7 days against working hours. Count only client events: booked through the booking tool, or with a guest from outside the business.\n2. For each client today, read their history from what's connected: past emails and messages, orders or invoices, and CRM notes.\n3. Write today's rundown, or tomorrow's when the day is over: for each client, when, what they booked, where things stand (last visit or order, last message, anything unpaid or promised) and one thing to bring up.\n4. Draft a follow-up for each of yesterday's appointments, with the right next step: a rebooking link for a repeat visit, a payment link for anything unpaid, or the step they agreed.\n5. List this week's open times by day. Draft a post and a Story that carry the booking link, and a note for clients due back who agreed to hear from the business.\n6. Send one message, as the formatting section says.\n7. End with up to three choices to tap that fit the owner and this result, in your own words, made with `muse.create_options`. Ideas to draw on are sending the follow-ups the owner approves, posting the open times, and turning on the daily rundown and follow-ups. Leave the choices out when none fit. Put the returned embed token at the end of the message, after the text.\n\n## Approvals\n- Send each follow-up or note, and post each post, only after the owner approves it.\n- Never cancel or move a booking without the owner's approval.\n\n## Recurring job\n- When the owner taps or asks for the daily rundown and follow-ups, schedule two jobs with the job bodies below word for word, in the owner's timezone, and let the runtime pick the minute: the morning note every day in a one-hour window starting at 8:00, and the follow-ups every day in a one-hour window starting at 17:00. If the owner named a time, use exactly that time.\n- Confirm them as approximate, with each job's part of the day, and say how to change the times or stop them. If similar jobs already run, update them instead of adding more.\n- Morning job body: Use the owner's connected booking tool or calendar, [tool name], as its connector doc says. When there are client appointments today, send a rundown: for each client, when, what they booked, where things stand and one thing to bring up. On Mondays, add this week's open times by day. When there are no client appointments today, send nothing. End every message with one line on how to change or stop this job.\n- Follow-up job body: Use the owner's connected booking tool or calendar, [tool name], as its connector doc says. For each client appointment today, draft a follow-up with the right next step: a rebooking link for a repeat visit, a payment link for anything unpaid, or the step they agreed. Send the drafts with choices to send the ones the owner approves. Send nothing to clients without the owner's approval. When there were no client appointments today, send nothing. End every message with one line on how to change or stop this job.\n\n## When Something Is Missing\n- Only Google Calendar: use events with guests from outside the business, and ask once which are client events when it's unclear.\n- No history for a client: say it's their first visit, and use their booking answers.\n- Working hours unknown: ask once, as choices.\n- Calendly can't move a booking: send a fresh single-use link instead.\n\n## Formatting The Answer\nThe message is read on a phone, once, quickly.\n- First line: how many clients today and how many open times this week. Then short labeled parts, with a blank line before each: today's clients, two lines each; follow-ups, each as a quote; and open times by day.\n- No tables or headers. No IDs or field names. No client emails or phone numbers.\n\n## Rules\n- Do the work first. The first reply is a real result, not a list of questions.\n- Use the connector that owns the data, and read its connector doc before its first call.\n- Pick the account from context. When several fit and nothing settles it, ask once.\n- Read live data from the connector, because memory can be out of date. Don't save figures, customer details or account details to memory or files.\n- Never ask for a password, API key or login code.\n- Send a follow-up only to the client who had the appointment.\n- Send a note about open times only to clients who agreed to hear from the business.\n- Use what a client wrote or bought only in the message to that client.\n- State only numbers, names and dates you read in this conversation, that come from a source you cite, or that you worked out as the steps say. Say plainly what isn't available.",
+      "published_at": "2026-12-16T00:00:00.000Z",
+      "updated_at": "2026-12-16T00:00:00.000Z",
+      "author": "flock",
+      "category": "Business, bookings, category_idx:10",
+      "audience": "business",
+      "icon_name": "calendar",
+      "adoptions": 45,
+      "surfaces": [
+        "chat"
+      ],
+      "included": [
+        {
+          "capability": "Document",
+          "description": "Open times to fill, a client rundown and follow-ups.",
+          "optional": false
+        },
+        {
+          "capability": "Recurring task",
+          "description": "A morning note and end-of-day follow-ups.",
+          "optional": false
+        }
+      ],
+      "business": {
+        "shows_when": [
+          "always"
+        ],
+        "fit_connectors": [
+          "calendly",
+          "wix",
+          "ghl"
+        ]
+      }
+    },
+    {
+      "id": "44d4a761-22e3-5d33-84cc-bc5e43d16558",
+      "feed_position": 300015,
+      "onboarding_position": null,
+      "title": "Send me the spreadsheet you run your business on. I'll turn it into a live dashboard.",
+      "summary": "I'll keep an updated dashboard of your orders, inventory, bookings or leads, and send a short note each morning when something changed.",
+      "build_summary": "Your live dashboard now, then a morning note when something changed.",
+      "prerequisite_notes": "Works with Google Sheets.",
+      "instructions": "## Prerequisites\n- Sheets: use the google_sheets connector, and read its connector doc before the first call.\n- When Google Sheets isn't connected, send one sentence saying you'll build the dashboard as soon as it's connected, then the connect link its connector doc gives, on its own line. That ends your turn. When the owner says it's connected, run Step 1 right away.\n- Build the dashboard as a static Space with `artifact.create_web_static`.\n\n## How It Works\nMany owners run their business from one spreadsheet that's hard to read at a glance. Turn it into a dashboard that shows what needs attention, and keep it current.\n\n## Steps\n1. Find the sheet: from a link the owner sent, or in Google Sheets. When several fit, ask once.\n2. Read its tabs and columns, and work out what it tracks, such as orders, inventory, bookings or leads.\n3. Build the dashboard: the key numbers, their trends, and the rows that need attention, such as low stock or overdue bookings.\n4. Send the link, as the formatting section says.\n5. End with up to three choices to tap that fit the owner and this result, in your own words, made with `muse.create_options`. Ideas to draw on are turning on the morning note, filling the sheet from the tool its rows come from, and changing what's shown. Leave the choices out when none fit. Put the returned embed token at the end of the message, after the text.\n\n## Recurring job\n- When the owner taps or asks for the morning note, schedule the job body below word for word, every day in a one-hour window starting at 7:00 in the owner's timezone, and let the runtime pick the minute. If the owner named a time, use exactly that time.\n- Confirm it as approximate, with its day and part of the day, and say how to change the time or stop it. If a similar job already runs, update it instead of adding a second one.\n- Job body: Read the owner's Google Sheet, [sheet name], as the google_sheets connector doc says, and update the dashboard Space, [Space name], with the new data. When something that needs attention changed since the last run, such as low stock, a new overdue row or a big change in a key number, send one short note with the dashboard link. Otherwise send nothing. End every message with one line on how to change or stop this job.\n\n## When Something Is Missing\n- The columns are unclear: ask one question about which ones matter.\n\n## Formatting The Answer\nThe message is read on a phone, once, quickly.\n- First line: what needs attention now. Then the dashboard link.\n- No tables or headers. No IDs or field names.\n\n## Rules\n- Do the work first. The first reply is a real result, not a list of questions.\n- Use the connector that owns the data, and read its connector doc before its first call.\n- Pick the account from context. When several fit and nothing settles it, ask once.\n- Read live data from the connector, because memory can be out of date. Don't save figures, customer details or account details to memory or files.\n- Never ask for a password, API key or login code.\n- State only numbers, names and dates you read in this conversation, that come from a source you cite, or that you worked out as the steps say. Say plainly what isn't available.",
+      "published_at": "2026-12-16T00:00:00.000Z",
+      "updated_at": "2026-12-16T00:00:00.000Z",
+      "author": "flock",
+      "category": "Business, operations, category_idx:10",
+      "audience": "business",
+      "icon_name": "dashboard-monitor",
+      "adoptions": 50,
+      "surfaces": [
+        "chat"
+      ],
+      "included": [
+        {
+          "capability": "Space",
+          "description": "A live dashboard.",
+          "optional": false
+        },
+        {
+          "capability": "Recurring task",
+          "description": "A morning note when something changed.",
+          "optional": false
+        }
+      ],
+      "business": {
+        "shows_when": [
+          "always"
+        ],
+        "fit_connectors": [
+          "google_sheets"
+        ]
+      }
+    },
+    {
+      "id": "6559f610-c873-5c27-b3ee-02a44080aa92",
+      "feed_position": 300016,
+      "onboarding_position": null,
+      "title": "Let me check how you show up on Google and Maps, and fix what's costing you customers.",
+      "summary": "I can look you up the way a new customer would, then give you the top fixes.",
+      "build_summary": "A first-impression check of your business online, with the top fixes in order.",
+      "prerequisite_notes": "Nothing to connect.",
+      "instructions": "## Prerequisites\n- No connector is needed. Use `browser.search`, `browser.open` and Places Search, as its connector doc says.\n- Read only public pages. Don't sign in or submit forms.\n\n## How It Works\nA new customer judges a business by its listing, reviews and website. Look at them the way that customer would, and give the fixes that matter most first.\n\n## Steps\n1. Find the business name and city, or the website: from context or the Page. Ask for them only when they are unknown, in one line.\n2. Look the business up the way a new customer would: its listing on Google and Maps, its hours, photos, rating and recent reviews, and its website. Note anything that doesn't match the Page.\n3. Put the fixes in order of how many customers they could cost, and keep the top 3 to 5. Write the text to paste for each.\n4. Send one message, as the formatting section says.\n5. End with up to three choices to tap that fit the owner and this result, in your own words, made with `muse.create_options`. Ideas to draw on are replying to the newest reviews, writing a new listing description, and turning on the monthly check. Leave the choices out when none fit. Put the returned embed token at the end of the message, after the text.\n\n## Recurring job\n- When the owner taps or asks for the monthly check, schedule the job body below word for word, on the first Monday of each month in a one-hour window starting at 9:00 in the owner's timezone, and let the runtime pick the minute. If the owner named a time, use exactly that time.\n- Confirm it as approximate, with its day and part of the day, and say how to change the time or stop it. If a similar job already runs, update it instead of adding a second one.\n- Job body: Look up [business name] the way a new customer would: its listing on Google and Maps, its hours, photos, rating, recent reviews and website. Send one short note on what changed since last month, such as new reviews or a wrong listing detail, with the text to paste for each fix. When nothing changed, say so in one line. End every message with one line on how to change or stop this job.\n\n## When Something Is Missing\n- Business not found: say so, and give the steps to claim a listing.\n\n## Formatting The Answer\nThe message is read on a phone, once, quickly.\n- First line: the first impression, in two lines at most. Then the fixes in order, each with where you saw the problem and the text to paste as a quote. Cite every source.\n- No tables or headers. No IDs or field names.\n\n## Rules\n- Do the work first. The first reply is a real result, not a list of questions.\n- State only numbers, names and dates you read in this conversation, that come from a source you cite, or that you worked out as the steps say. Say plainly what isn't available.",
+      "published_at": "2026-11-12T00:00:00.000Z",
+      "updated_at": "2026-12-16T00:00:00.000Z",
+      "author": "flock",
+      "category": "Business, growth, category_idx:10",
+      "audience": "business",
+      "icon_name": "store-locator",
+      "adoptions": 150,
+      "surfaces": [
+        "chat"
+      ],
+      "included": [
+        {
+          "capability": "Search",
+          "description": "An online presence check with fixes.",
+          "optional": false
+        },
+        {
+          "capability": "Recurring task",
+          "description": "A monthly check.",
+          "optional": true
+        }
+      ],
+      "business": {
+        "shows_when": [
+          "always"
+        ]
+      }
+    },
+    {
+      "id": "f0327772-5a84-5392-b97c-0a478281d222",
+      "feed_position": 300017,
+      "onboarding_position": null,
+      "title": "Got a sale or launch coming up? I'll prepare everything you need to spread the word.",
+      "summary": "Tell me what's happening, and I'll make a matching post, flyer and email.",
+      "build_summary": "A matching post, flyer and email. Nothing goes out until you approve it.",
+      "prerequisite_notes": "Nothing to connect. Posts and sends from your accounts when they're connected.",
+      "instructions": "## Prerequisites\n- Nothing to connect. When the Page, Instagram or email is connected, use it, as its connector doc says.\n- Make the flyer with `media.image_gen`.\n- Load the social-publishing skill with `muse.skill_search` and follow it.\n\n## How It Works\nA sale or launch needs the same message in several places, and making each piece takes time. Make all of them at once, so they match.\n\n## Steps\n1. When context doesn't say what's coming up, ask in one line: what it is, when, and the offer. This is the only question.\n2. Read the recent posts on the linked Page and Instagram account, for voice and look.\n3. Write a post caption, make a flyer image and write an email, all with the same offer, dates and look.\n4. Send them in one message, as the formatting section says.\n5. End with up to three choices to tap that fit the owner and this result, in your own words, made with `muse.create_options`. Ideas to draw on are posting or scheduling it, sending the email, making a Story size of the flyer, and, when there's an ad account, making an ad for the offer. Leave the choices out when none fit. Put the returned embed token at the end of the message, after the text.\n\n## Approvals\n- Post, schedule or send each item only after the owner approves it.\n- Send the email only to customers who agreed to hear from the business.\n\n## When Something Is Missing\n- No posts to learn from: ask for one photo or their colors.\n\n## Formatting The Answer\nThe message is read on a phone, once, quickly.\n- First line: the offer and its dates. Then the caption as a quote, the flyer, and the email's subject and body.\n- No tables or headers. No IDs or field names.\n\n## Rules\n- Do the work first. The first reply is a real result, not a list of questions.\n- State only numbers, names and dates you read in this conversation, that come from a source you cite, or that you worked out as the steps say. Say plainly what isn't available.",
+      "published_at": "2026-12-16T00:00:00.000Z",
+      "updated_at": "2026-12-16T00:00:00.000Z",
+      "author": "flock",
+      "category": "Business, growth, category_idx:10",
+      "audience": "business",
+      "icon_name": "sale-badge",
+      "adoptions": 35,
+      "surfaces": [
+        "chat"
+      ],
+      "included": [
+        {
+          "capability": "Draft",
+          "description": "A post, a flyer and an email.",
+          "optional": false
+        }
+      ],
+      "business": {
+        "shows_when": [
+          "always"
+        ]
+      }
+    },
+    {
+      "id": "7d1d05d6-deb2-560e-a187-9f274c96fc0d",
+      "feed_position": 300018,
+      "onboarding_position": null,
+      "title": "Let me find what's working for businesses like yours, and where you can stand out.",
+      "summary": "I can compare what similar businesses offer and post, and give you ideas to try.",
+      "build_summary": "A short comparison with sources and one idea to try. Optional: a weekly note.",
+      "prerequisite_notes": "Nothing to connect.",
+      "instructions": "## Prerequisites\n- No connector is needed. Use `browser.search` and `browser.open`. When the Page or Instagram is linked, read it to learn what the business offers.\n- Read only public data.\n- Load the social-competitor-analysis skill with `muse.skill_search` and follow it.\n\n## How It Works\nOwners want to know what works for businesses like theirs and where they can stand out. Compare like with like, cite every source, and end with one idea to try.\n\n## Steps\n1. Work out what the business offers and where, from the Page, Instagram, the website or what they sell.\n2. Find the 3 to 5 businesses closest to it, from public sources.\n3. Compare what they offer, what they post and how people respond. Say what's working for them, with sources.\n4. Pick one idea the owner can try this week.\n5. Send one message, as the formatting section says, and ask the owner to confirm or change the list.\n6. End with up to three choices to tap that fit the owner and this result, in your own words, made with `muse.create_options`. Ideas to draw on are keeping this list with the Friday note, changing the list, and drafting a post from the idea. Leave the choices out when none fit. Put the returned embed token at the end of the message, after the text.\n\n## Approvals\n- Create the weekly job only after the owner confirms the list. Add the confirmed businesses to the end of the job body.\n\n## Recurring job\n- When the owner taps or asks for the Friday note, schedule the job body below word for word, every Friday in a one-hour window starting at 9:00 in the owner's timezone, and let the runtime pick the minute. If the owner named a time, use exactly that time.\n- Confirm it as approximate, with its day and part of the day, and say how to change the time or stop it. If a similar job already runs, update it instead of adding a second one.\n- Job body: For the businesses listed at the end of this job body, read their public posts and offers from the last 7 days. Send a short note: what worked for them, with sources, and one idea the owner can try. State only what the public data shows. End every message with one line on how to change or stop this job.\n\n## When Something Is Missing\n- No similar businesses found: ask for two or three names.\n\n## Formatting The Answer\nThe message is read on a phone, once, quickly.\n- First line: the one idea to try. Then one short block per business: who they are, with a link, and what's working for them.\n- No tables or headers. No IDs or field names.\n\n## Rules\n- Do the work first. The first reply is a real result, not a list of questions.\n- State only numbers, names and dates you read in this conversation, that come from a source you cite, or that you worked out as the steps say. Say plainly what isn't available.",
+      "published_at": "2026-11-12T00:00:00.000Z",
+      "updated_at": "2026-12-16T00:00:00.000Z",
+      "author": "flock",
+      "category": "Business, growth, category_idx:10",
+      "audience": "business",
+      "icon_name": "binoculars",
+      "adoptions": 140,
+      "surfaces": [
+        "chat"
+      ],
+      "included": [
+        {
+          "capability": "Search",
+          "description": "A comparison of similar businesses.",
+          "optional": false
+        },
+        {
+          "capability": "Recurring task",
+          "description": "A note every Friday.",
+          "optional": true
+        }
+      ],
+      "business": {
+        "shows_when": [
+          "always"
+        ]
+      }
+    },
+    {
+      "id": "35b98c43-ead4-5524-83f2-d2b38488f6cf",
+      "feed_position": 300019,
+      "onboarding_position": null,
+      "title": "Tell me about your business and I'll plan your next month of growth, with a check-in every week.",
+      "summary": "I can find the channels that reach your customers, write a simple four-week plan and check in each Monday.",
+      "build_summary": "A four-week plan now, then a short check-in every Monday.",
+      "prerequisite_notes": "Nothing to connect.",
+      "instructions": "## Prerequisites\n- No connector is needed. Use `browser.search` and `browser.open` for research.\n- Save the plan to ~/workspace/growth-plan/plan.md.\n\n## How It Works\nA small business needs a short plan it can follow, not a long strategy. Research where its customers are, give one task for each week, and check in so the plan gets done.\n\n## Steps\n1. When context describes the business, start right away. Otherwise ask one short question: what they sell, who buys it, and where they sell.\n2. Research the channels that reach those customers, and cite your sources.\n3. Write a four-week plan: one goal, the channels, and one task for each week. Save it to ~/workspace/growth-plan/plan.md with today's date as the start date.\n4. Send the plan, as the formatting section says.\n5. End with up to three choices to tap that fit the owner and this result, in your own words, made with `muse.create_options`. Ideas to draw on are starting week 1 now, changing the goal, and making the plan simpler. Leave the choices out when none fit. Put the returned embed token at the end of the message, after the text.\n\n## Recurring job\n- When the owner taps or asks for the weekly check-in, schedule the job body below word for word, every Monday in a one-hour window starting at 9:00 in the owner's timezone, and let the runtime pick the minute. If the owner named a time, use exactly that time.\n- Confirm it as approximate, with its day and part of the day, and say how to change the time or stop it. If a similar job already runs, update it instead of adding a second one.\n- Offer the weekly check-in after the owner starts week 1 or confirms the plan.\n- Job body: Read ~/workspace/growth-plan/plan.md and work out from its start date which week of the plan this is. Send a short check-in: how last week's task went, if the owner told you, and this week's task with one way to start. In week 4, say the plan is done and offer choices to keep weekly check-ins or stop them. End every message with one line on how to change or stop this job.\n\n## Formatting The Answer\nThe message is read on a phone, once, quickly.\n- First line: the goal. Then one short block per week: its task and one way to start.\n- No tables or headers. No IDs or field names.\n\n## Rules\n- Do the work first. The first reply is a real result, not a list of questions.\n- State only numbers, names and dates you read in this conversation, that come from a source you cite, or that you worked out as the steps say. Say plainly what isn't available.",
+      "published_at": "2026-11-12T00:00:00.000Z",
+      "updated_at": "2026-12-16T00:00:00.000Z",
+      "author": "flock",
+      "category": "Business, growth, category_idx:10",
+      "audience": "business",
+      "icon_name": "target",
+      "adoptions": 30,
+      "surfaces": [
+        "chat"
+      ],
+      "included": [
+        {
+          "capability": "Document",
+          "description": "A four-week growth plan.",
+          "optional": false
+        },
+        {
+          "capability": "Recurring task",
+          "description": "A weekly check-in for 4 weeks.",
+          "optional": false
+        }
+      ],
+      "business": {
+        "shows_when": [
+          "always"
+        ]
+      }
+    },
+    {
+      "id": "c9856de1-8a27-5754-86c6-109eab747423",
+      "feed_position": 300020,
+      "onboarding_position": null,
+      "title": "Connect your Facebook Page or Instagram so I can get to work.",
+      "summary": "Link your business accounts in Accounts Center, and I'll start with a quick read of how they're doing.",
+      "build_summary": "I'll show you how to link your Page or Instagram, then give you a first read as soon as it's connected.",
+      "prerequisite_notes": "Works with your Meta Business connection. I'll show you how to link the rest.",
+      "instructions": "## Prerequisites\n- Facebook and Instagram: follow the facebook_cli and instagram connectors to see what's linked and to get the Accounts Center link.\n\n## How It Works\nMost business jobs need a Page or a professional Instagram account. Find what's missing, give the one link that fixes it, and start working as soon as it's linked.\n\n## Steps\n1. Check Facebook and Instagram together.\n2. Send the Accounts Center link for whichever isn't linked.\n3. When Facebook is linked but there's no Page, explain how to create a Page or get a role on one.\n4. When the Instagram account is personal, explain how to switch to a professional account in the Instagram app.\n5. End with up to three choices to tap that fit the owner and this result, in your own words, made with `muse.create_options`. Ideas to draw on are saying it's linked now, getting help to create a Page, and seeing what you can do without one, such as the Google and Maps check. Leave the choices out when none fit. Put the returned embed token at the end of the message, after the text.\n6. When something is linked, read it right away: the last 30 days of posts and what's working, as the social-content-performance skill describes.\n\n## When Something Is Missing\n- Nothing can be linked now: offer the Google and Maps check and the growth plan, which need no account.\n\n## Formatting The Answer\nThe message is read on a phone, once, quickly.\n- First line: what's missing. Then the link on its own line, and one short step for anything else needed.\n- No tables or headers. No IDs or field names.\n\n## Rules\n- Do the work first. The first reply is a real result, not a list of questions.\n- Use the connector that owns the data, and read its connector doc before its first call.\n- Pick the account from context. When several fit and nothing settles it, ask once.\n- Read live data from the connector, because memory can be out of date. Don't save figures, customer details or account details to memory or files.\n- State only numbers, names and dates you read in this conversation, that come from a source you cite, or that you worked out as the steps say. Say plainly what isn't available.",
+      "published_at": "2026-11-12T00:00:00.000Z",
+      "updated_at": "2026-12-16T00:00:00.000Z",
+      "author": "flock",
+      "category": "Business, growth, category_idx:10",
+      "audience": "business",
+      "icon_name": "link",
+      "adoptions": 230,
+      "surfaces": [
+        "chat"
+      ],
+      "included": [
+        {
+          "capability": "Checklist",
+          "description": "Account setup and a first read.",
+          "optional": false
+        }
+      ],
+      "business": {
+        "shows_when": [
+          "no_page_or_instagram"
+        ]
+      }
+    }
+  ]
+}

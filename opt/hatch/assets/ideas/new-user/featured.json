@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "featured": [
+    {
+      "id": "812eabd4-3599-4881-9efe-71c0a6c8a15c",
+      "featured_until": "2026-12-26T05:00:00Z"
+    },
+    {
+      "id": "25ca1e43-6dee-49a1-808c-c65e4a22bcc3",
+      "featured_until": "2026-12-26T05:00:00Z"
+    },
+    {
+      "id": "3b62378f-f7ed-4704-b214-141b984c6829",
+      "featured_until": "2026-12-26T05:00:00Z"
+    },
+    {
+      "id": "9397bc06-bca0-4139-afdd-c4e0345360ff",
+      "featured_from": "2026-12-26T05:00:00Z",
+      "featured_until": "2026-12-29T05:00:00Z"
+    },
+    {
+      "id": "1cec38de-36d0-4de5-842f-c4527c28d3d5",
+      "featured_from": "2026-12-26T05:00:00Z",
+      "featured_until": "2026-12-28T05:00:00Z"
+    },
+    {
+      "id": "5d79a20f-f4fc-4e0f-a4ca-bb1ce61eb95a",
+      "featured_from": "2026-12-26T05:00:00Z",
+      "featured_until": "2026-12-29T05:00:00Z"
+    },
+    {
+      "id": "8a4da7a6-4d30-4f6c-b1dd-fefa2427bdcb",
+      "featured_from": "2026-12-28T05:00:00Z",
+      "featured_until": "2026-12-29T05:00:00Z"
+    }
+  ]
+}
